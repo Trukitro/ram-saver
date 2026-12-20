@@ -140,6 +140,8 @@ export global Logic {
     in property <[HistRow]> hist-episodes;
     in property <[HistRow]> hist-apps;
     in property <bool> save-history;
+    in property <bool> tray-number;
+    in property <bool> mini;
     in property <[IssueRow]> issues;
     in property <[AppRow]> rows;
     in property <int> count-all;
@@ -209,6 +211,8 @@ export global Logic {
     callback open-data();
     callback open-site();
     callback toggle-save-history();
+    callback toggle-tray-number();
+    callback toggle-mini();
     callback clear-history();
     callback clear-log();
     callback map-resized(float, float);

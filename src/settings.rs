@@ -28,6 +28,12 @@ pub static CLOSE_TO_TRAY: Setting = Setting::new("CloseToTray", 1);
 pub static CHECK_UPDATES: Setting = Setting::new("CheckUpdates", 1);
 pub static SAVE_HISTORY: Setting = Setting::new("SaveHistory", 1);
 pub static GAME_MODE: Setting = Setting::new("GameMode", 0);
+/// Dibujar el porcentaje en el icono de la bandeja en lugar del logo.
+pub static TRAY_NUMBER: Setting = Setting::new("TrayNumber", 1);
+pub static MINI: Setting = Setting::new("Mini", 0);
+/// Posición del widget en píxeles, como enteros con signo. `u32::MAX`: aún no se ha movido.
+pub static MINI_X: Setting = Setting::new("MiniX", u32::MAX);
+pub static MINI_Y: Setting = Setting::new("MiniY", u32::MAX);
 /// Ya se explicó que al cerrar la ventana la app sigue en la bandeja.
 pub static TRAY_HINT_SHOWN: Setting = Setting::new("TrayHintShown", 0);
 

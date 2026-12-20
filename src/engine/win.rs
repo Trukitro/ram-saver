@@ -9,7 +9,10 @@ use windows_sys::Win32::{
         TokenElevation,
     },
     System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken},
-    UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow},
+    UI::{
+        Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState},
+        WindowsAndMessaging::{FindWindowW, SetForegroundWindow},
+    },
 };
 
 /// HANDLE que se cierra solo.
@@ -66,6 +69,13 @@ fn process_token(access: u32) -> Option<Handle> {
     let mut token: HANDLE = null_mut();
     let ok = unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut token) };
     (ok != 0).then_some(Handle(token))
+}
+
+/// Hay un juego, un vídeo o una presentación a pantalla completa.
+pub fn is_fullscreen() -> bool {
+    let mut state = 0;
+    let ok = unsafe { SHQueryUserNotificationState(&mut state) } == 0;
+    ok && matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
 }
 
 pub fn is_elevated() -> bool {

@@ -1508,6 +1508,18 @@ component SettingsPage inherits ScrollView {
             toggled => { Logic.toggle-autostart(); }
         }
         SettingRow {
+            title: "Porcentaje en el icono";
+            what: "El icono de la bandeja muestra cuánta RAM usas en lugar del logo.";
+            checked: Logic.tray-number;
+            toggled => { Logic.toggle-tray-number(); }
+        }
+        SettingRow {
+            title: "Widget flotante";
+            what: "Una ventanita siempre visible con tu RAM. Arrástrala donde quieras; doble clic abre la app. Se oculta a pantalla completa.";
+            checked: Logic.mini;
+            toggled => { Logic.toggle-mini(); }
+        }
+        SettingRow {
             title: "Guardar el historial";
             what: "30 días de uso de RAM y qué programas más usaban. Se queda en tu PC y ocupa menos de 1 MB.";
             checked: Logic.save-history;
@@ -1633,6 +1645,54 @@ component Toast inherits Rectangle {
         Label { text: root.working ? Logic.busy : Logic.toast; wrap: word-wrap; max-width: 490px; }
     }
     TouchArea { clicked => { Logic.toast = ""; } }
+}
+
+// Ventanita siempre visible. Se arrastra; con doble clic abre la app.
+export component MiniWindow inherits Window {
+    in property <int> pct;
+    in property <string> free;
+    in property <bool> high;
+    in property <string> line;
+    callback moved(length, length);
+    callback dropped();
+    callback opened();
+    callback closed();
+    title: "RAM Saver mini";
+    icon: @image-url("../assets/logo.svg");
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.panel;
+    default-font-family: "Segoe UI Variable Text";
+    width: 190px;
+    height: 60px;
+    Path {
+        x: 84px; y: 12px;
+        width: 94px; height: 22px;
+        viewbox-width: 94; viewbox-height: 22;
+        commands: root.line;
+        stroke: root.high ? Theme.warn : Theme.programs;
+        stroke-width: 1.5px;
+    }
+    Text { x: 12px; y: 9px; text: root.pct + "%"; color: root.high ? Theme.warn : Theme.text; font-size: 28px; font-weight: 650; }
+    Text { x: 84px; y: 38px; text: root.free; color: Theme.muted; font-size: 11.5px; }
+    drag := TouchArea {
+        accessible-role: button;
+        accessible-label: "RAM en uso " + root.pct + " %. Abrir RAM Saver";
+        accessible-action-default => { root.opened(); }
+        mouse-cursor: self.pressed ? grabbing : default;
+        moved => { if (self.pressed) { root.moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); } }
+        pointer-event(e) => { if (e.kind == PointerEventKind.up) { root.dropped(); } }
+        double-clicked => { root.opened(); }
+    }
+    Rectangle {
+        x: parent.width - 22px; y: 2px;
+        width: 20px; height: 20px;
+        border-radius: 5px;
+        visible: drag.has-hover || exit.has-hover;
+        background: exit.has-hover ? Theme.hover : Theme.panel;
+        Icon { source: @image-url("icons/close.svg"); width: 12px; height: 12px; colorize: Theme.muted; }
+        exit := TouchArea { accessible-role: button; accessible-label: "Ocultar el widget"; clicked => { root.closed(); } }
+    }
 }
 
 export component AppWindow inherits Window {

@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.14.0] - 2026-12-20
+
+### Añadido
+- El icono de la bandeja muestra el porcentaje de RAM en uso, en ámbar al pasar el límite. En Ajustes se puede volver al logo.
+- Widget flotante, siempre visible y arrastrable, con el uso, la RAM libre y los últimos dos minutos. Se oculta a pantalla completa.
+
 ## [0.13.0] - 2026-12-20
 
 ### Añadido

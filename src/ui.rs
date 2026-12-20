@@ -9,7 +9,8 @@ use crate::{
     journal::{self, Kind, Origin},
     rules::{self, Action},
     history::{self, DAY, History, Recorder, Sample},
-    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, GAME_MODE, SAVE_HISTORY, TRAY_HINT_SHOWN},
+    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, GAME_MODE, MINI, SAVE_HISTORY, TRAY_HINT_SHOWN, TRAY_NUMBER},
+    mini,
     store,
     tray::{self, Alarm, Status},
     treemap::{self, Rect},
@@ -222,6 +223,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         ui.show()?;
     }
     let result = slint::run_event_loop_until_quit();
+    mini::show(None);
     tray::stop();
     result
 }
@@ -233,6 +235,8 @@ fn show_settings(l: &Logic) {
     l.set_alert_limit(ALERT_LIMIT.get() as i32);
     l.set_close_to_tray(CLOSE_TO_TRAY.on());
     l.set_game_mode(GAME_MODE.on());
+    l.set_tray_number(TRAY_NUMBER.on());
+    l.set_mini(MINI.on());
     l.set_save_history(SAVE_HISTORY.on());
     l.set_check_updates(CHECK_UPDATES.on());
     l.set_version(env!("CARGO_PKG_VERSION").into());
@@ -267,7 +271,7 @@ fn close_requested() -> CloseRequestResponse {
     CloseRequestResponse::HideWindow
 }
 
-fn on_tray(event: tray::Event) {
+pub fn on_tray(event: tray::Event) {
     match event {
         tray::Event::Open => show_window(None),
         tray::Event::QuickFix => {
@@ -280,6 +284,11 @@ fn on_tray(event: tray::Event) {
         }
         tray::Event::ToggleAlerts => with(|s, l| {
             ALERTS.set(!ALERTS.on() as u32);
+            show_settings(l);
+            let _ = s.refresh.send(());
+        }),
+        tray::Event::ToggleMini => with(|s, l| {
+            MINI.set(!MINI.on() as u32);
             show_settings(l);
             let _ = s.refresh.send(());
         }),
@@ -323,6 +332,8 @@ fn tray_status(m: &memory::MemoryStatus, quick: u64) -> Status {
         high: ALERTS.on() && m.used_pct() >= ALERT_LIMIT.get() as f32,
         quick: if quick > 0 { human(quick) } else { String::new() },
         alerts: ALERTS.on(),
+        mini: MINI.on(),
+        number: TRAY_NUMBER.on().then(|| m.used_pct().round() as u32),
     }
 }
 
@@ -396,6 +407,14 @@ fn sampler(rx: mpsc::Receiver<()>) {
                 return;
             }
         }
+        let reading = MINI.on().then(|| mini::Reading {
+            pct: now.used_pct(),
+            free: format!("{} libres", human(now.available)),
+            high: ALERTS.on() && now.used_pct() >= ALERT_LIMIT.get() as f32,
+            recent: history.iter().rev().take(60).rev().copied().collect(),
+            hidden: win::is_fullscreen(),
+        });
+        let _ = slint::invoke_from_event_loop(move || mini::show(reading));
         recorder.add(clock::now(), now.used_pct(), &apps);
         tray::update(tray_status(&now, quick));
         tick = tick.wrapping_add(1);
@@ -1343,6 +1362,14 @@ fn trend(bytes: i64) -> String {
 fn connect(l: &Logic) {
     l.on_hist_path(|points, w, h, area| hist_path(&points, w, h, area));
     l.on_hist_index(|points, x| hist_index(&points, x));
+    l.on_toggle_tray_number(|| {
+        with(|s, l| {
+            TRAY_NUMBER.set(!TRAY_NUMBER.on() as u32);
+            show_settings(l);
+            let _ = s.refresh.send(());
+        });
+    });
+    l.on_toggle_mini(|| on_tray(tray::Event::ToggleMini));
     l.on_toggle_save_history(|| {
         with(|_, l| {
             SAVE_HISTORY.set(!SAVE_HISTORY.on() as u32);

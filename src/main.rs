@@ -5,6 +5,7 @@ mod engine;
 mod game;
 mod history;
 mod journal;
+mod mini;
 mod rules;
 mod settings;
 mod store;
