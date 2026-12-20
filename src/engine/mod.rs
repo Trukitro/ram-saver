@@ -9,6 +9,7 @@ pub mod icons;
 pub mod kb;
 pub mod kernel;
 pub mod memory;
+pub mod modules;
 pub mod process;
 pub mod services;
 pub mod startup;

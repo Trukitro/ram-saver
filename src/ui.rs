@@ -13,6 +13,7 @@ use crate::{
     store,
     tray::{self, Alarm, Status},
     update::{self, Release},
+    verdict,
 };
 use crate::engine::{
     actions::{self, Level, Outcome},
@@ -21,6 +22,7 @@ use crate::engine::{
     icons, kb,
     kernel::{self, Section},
     memory::{self, ratio},
+    modules,
     services,
     startup::{self, StartupItem},
     tabs::{self, Tab},
@@ -81,6 +83,8 @@ struct Models {
     kernel_tabs: Rc<VecModel<KernelTab>>,
     hist_peaks: Rc<VecModel<HistTick>>,
     log: Rc<VecModel<LogRow>>,
+    bands: Rc<VecModel<HistTick>>,
+    slots: Rc<VecModel<SlotRow>>,
     rules: Rc<VecModel<RuleRow>>,
     hist_ticks: Rc<VecModel<HistTick>>,
     hist_episodes: Rc<VecModel<HistRow>>,
@@ -109,6 +113,8 @@ struct State {
     kernel_read: Option<Instant>,
     /// Programa, periodo y minuto del gráfico del panel.
     chart_drawn: RefCell<(String, i32, u32)>,
+    /// Módulos de RAM: no cambian con el PC encendido.
+    board: Option<modules::Board>,
     /// Minuto del último dibujo del historial.
     hist_drawn: u32,
     kernel_loading: bool,
@@ -151,6 +157,8 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     l.set_parts(models.parts.clone().into());
     l.set_kernel_tabs(models.kernel_tabs.clone().into());
     l.set_rules(models.rules.clone().into());
+    l.set_need_bands(models.bands.clone().into());
+    l.set_slots(models.slots.clone().into());
     l.set_log(models.log.clone().into());
     l.set_hist_peaks(models.hist_peaks.clone().into());
     l.set_hist_ticks(models.hist_ticks.clone().into());
@@ -183,6 +191,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         kernel: Vec::new(),
         kernel_read: None,
         chart_drawn: RefCell::default(),
+        board: None,
         hist_drawn: 0,
         kernel_loading: false,
         order: Vec::new(),
@@ -756,6 +765,9 @@ impl State {
         if l.get_hist_tab() == 1 {
             return self.render_log(l);
         }
+        if l.get_hist_tab() == 2 {
+            return self.render_need(l);
+        }
         let now = clock::now();
         self.hist_drawn = now;
         let days = [1, 7, 30][l.get_hist_range().clamp(0, 2) as usize];
@@ -764,6 +776,33 @@ impl State {
         l.set_hist_limit(limit / 100.0);
         sync(&self.models.hist_ticks, time_ticks(start, days));
         history::with(|h| self.render_samples(l, h, h.since(start), start, days * DAY, limit));
+    }
+
+    fn render_need(&mut self, l: &Logic) {
+        self.hist_drawn = clock::now();
+        let board = self.board.get_or_insert_with(modules::read);
+        let total = self.snapshot.memory.total / MB;
+        let start = clock::now().saturating_sub(30 * DAY);
+        let Some(v) = history::with(|h| verdict::judge(h.since(start), total, board)) else { return };
+        l.set_need(v.need as i32);
+        l.set_need_title(v.title.into());
+        l.set_need_why(v.why.into());
+        l.set_need_how(v.how.into());
+        let bands = verdict::BANDS.iter().zip(v.bands);
+        sync(&self.models.bands, bands.map(|(b, x)| HistTick { x, y: 0.0, label: b.1.into() }).collect());
+        l.set_slots_note(if board.max_mb > 0 { format!("Admite hasta {} GB", board.max_mb / 1024) } else { String::new() }.into());
+        let slots = board.slots.iter().map(|s| SlotRow {
+            label: s.label.as_str().into(),
+            size: if s.mb > 0 { format!("{} GB", s.mb as f32 / 1024.0) } else { String::new() }.into(),
+            what: match (s.kind, s.speed) {
+                ("", _) => "Memoria".into(),
+                (kind, 0) => kind.into(),
+                (kind, speed) => format!("{kind} a {speed} MT/s").into(),
+            },
+            part: [s.maker.as_str(), s.part.as_str()].join(" ").trim().into(),
+            free: s.mb == 0,
+        });
+        sync(&self.models.slots, slots.collect());
     }
 
     fn render_log(&self, l: &Logic) {

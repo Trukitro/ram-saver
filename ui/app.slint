@@ -730,6 +730,77 @@ component LogTab inherits VerticalLayout {
     }
 }
 
+component NeedTab inherits VerticalLayout {
+    property <color> tone: Logic.need == 3 ? Theme.bad : Logic.need == 2 ? Theme.warn : Logic.need == 1 ? Theme.good : Theme.faint;
+    spacing: 16px;
+    alignment: start;
+    Rectangle {
+        border-radius: 12px;
+        background: Theme.panel;
+        Rectangle { x: 0; width: 4px; border-radius: 2px; background: root.tone; }
+        VerticalLayout {
+            padding: 18px;
+            padding-left: 22px;
+            spacing: 6px;
+            Label { text: Logic.need-title; font-size: 22px; font-weight: 650; }
+            Text { text: Logic.need-why; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+            if Logic.need-how != "": Text { text: Logic.need-how; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 20px;
+        VerticalLayout {
+            horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 6px;
+            Label { text: "Cuánto tiempo pasas en cada nivel"; font-size: 15px; font-weight: 600; height: 30px; }
+            for band in Logic.need-bands: HorizontalLayout {
+                height: 34px;
+                spacing: 12px;
+                Label { text: band.label; color: Theme.muted; font-size: 12.5px; width: 104px; }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Rectangle {
+                        height: 12px;
+                        Rectangle { x: 0; width: max(2px, parent.width * band.x); border-radius: 3px; background: Theme.programs; }
+                    }
+                }
+                Label { text: band.x > 0 && band.x < 0.01 ? "<1 %" : round(band.x * 100) + " %"; font-weight: 600; font-size: 12.5px; width: 44px; horizontal-alignment: right; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 6px;
+            HorizontalLayout {
+                height: 30px;
+                Label { text: "Módulos instalados"; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+                Label { text: Logic.slots-note; color: Theme.faint; font-size: 12px; }
+            }
+            if Logic.slots.length == 0: Label { text: "La placa base no informa de sus módulos."; color: Theme.muted; height: 40px; }
+            for slot in Logic.slots: Rectangle {
+                height: 48px;
+                border-radius: 8px;
+                border-width: slot.free ? 1px : 0px;
+                border-color: Theme.line;
+                background: slot.free ? transparent : Theme.panel;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        min-width: 60px;
+                        preferred-width: 60px;
+                        Label { text: slot.free ? "Libre" : slot.what; color: slot.free ? Theme.good : Theme.text; font-weight: 500; font-size: 12.5px; }
+                        Label { text: slot.part != "" ? slot.label + " · " + slot.part : slot.label; color: Theme.faint; font-size: 11.5px; }
+                    }
+                    Label { text: slot.size; font-weight: 600; horizontal-alignment: right; }
+                }
+            }
+        }
+    }
+}
+
 component HistoryPage inherits ScrollView {
     content-width: self.visible-width;
     VerticalLayout {
@@ -743,7 +814,7 @@ component HistoryPage inherits ScrollView {
         HorizontalLayout {
             spacing: 22px;
             alignment: start;
-            for name[i] in ["Uso de RAM", "Acciones"]: Tab {
+            for name[i] in ["Uso de RAM", "Acciones", "¿Necesitas más RAM?"]: Tab {
                 text: name;
                 active: Logic.hist-tab == i;
                 clicked => { Logic.hist-tab = i; Logic.view-changed(); }
@@ -751,6 +822,7 @@ component HistoryPage inherits ScrollView {
         }
         if Logic.hist-tab == 0: UsageTab {}
         if Logic.hist-tab == 1: LogTab {}
+        if Logic.hist-tab == 2: NeedTab {}
     }
 }
 

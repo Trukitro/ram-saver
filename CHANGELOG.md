@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.12.0] - 2026-12-20
+
+### Añadido
+- «¿Necesitas más RAM?» en Historial: una respuesta clara según tu uso real del último mes, cuánto tiempo pasas en cada nivel y qué tamaño te iría bien.
+- Módulos instalados, ranuras libres y máximo que admite la placa.
+
 ## [0.11.0] - 2026-12-20
 
 ### Añadido

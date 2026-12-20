@@ -23,6 +23,8 @@ export struct KernelTab { name: string, mem: string }
 export struct HistPoint { x: float, y: float, gap: bool, when: string, who: string }
 // Acción del registro. `launch`: con qué se vuelve a abrir (vacío: no se puede).
 export struct LogRow { name: string, sub: string, value: string, origin: string, ok: bool, launch: string, icon: image }
+// Ranura de memoria. `free`: vacía.
+export struct SlotRow { label: string, size: string, what: string, part: string, free: bool }
 export struct HistTick { x: float, y: float, label: string }
 export struct HistRow { key: string, name: string, sub: string, value: string, ratio: float, icon: image }
 
@@ -109,7 +111,15 @@ export global Logic {
     in property <[HistPoint]> app-points;
     in property <string> app-max;
     in property <string> app-leak;
-    // Pestaña de la página Historial: 0 = uso, 1 = acciones.
+    // ¿Hace falta más RAM? 0 = aún no se sabe, 1 = no, 2 = justo, 3 = sí.
+    in property <int> need;
+    in property <string> need-title;
+    in property <string> need-why;
+    in property <string> need-how;
+    in property <[HistTick]> need-bands;
+    in property <[SlotRow]> slots;
+    in property <string> slots-note;
+    // Pestaña de la página Historial: 0 = uso, 1 = acciones, 2 = más RAM.
     in-out property <int> hist-tab: 0;
     in property <[LogRow]> log;
     in property <string> log-freed;

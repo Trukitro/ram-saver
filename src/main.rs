@@ -11,6 +11,7 @@ mod store;
 mod tray;
 mod ui;
 mod update;
+mod verdict;
 
 use engine::win::wide;
 use windows_sys::Win32::{
