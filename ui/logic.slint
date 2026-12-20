@@ -1,0 +1,112 @@
+// Contrato entre la interfaz y Rust (src/ui.rs).
+
+export struct AppRow {
+    // Si `header` no está vacío, la fila es un título de sección.
+    header: string,
+    key: string,
+    name: string,
+    sub: string,
+    mem: string,
+    ratio: float,
+    trend: string,
+    growing: bool,
+    safety: int,
+    icon: image,
+}
+
+export struct IssueRow {
+    severity: int,
+    title: string,
+    detail: string,
+    action: string,
+    fix: int,
+    key: string,
+    icon: image,
+}
+
+export struct MemberRow { pid: int, label: string, mem: string }
+
+export struct Detail {
+    key: string,
+    name: string,
+    company: string,
+    what: string,
+    reason: string,
+    safety: int,
+    mem: string,
+    cpu: string,
+    activity: string,
+    path: string,
+    efficient: bool,
+    icon: image,
+}
+
+export struct StartupRow { name: string, sub: string, mem: string, enabled: bool, icon: image }
+export struct ServiceRow { name: string, title: string, what: string, mem: string }
+export struct PickRow { key: string, name: string, what: string, mem: string, checked: bool, icon: image }
+
+export struct Overview {
+    used-pct: int,
+    headline: string,
+    advice: string,
+    programs: string, programs-ratio: float,
+    windows: string, windows-ratio: float,
+    shared: string, shared-ratio: float,
+    cache: string, cache-ratio: float,
+    free: string, free-ratio: float,
+    quick-bytes: string,
+    quick-count: int,
+    commit: string,
+    kernel: string,
+}
+
+// Diálogo de confirmación. `kind`: 0 oculto, 1 confirmar, 2 elegir varios.
+export struct Dialog { kind: int, title: string, body: string, primary: string, danger: bool }
+
+export global Logic {
+    in-out property <int> page: 0;
+    in-out property <int> filter: 0;
+    in-out property <string> search;
+    in-out property <string> hover-key;
+    in property <bool> ready;
+    in property <bool> admin;
+    in property <string> busy;
+    in property <string> self-mem;
+
+    in property <Overview> overview;
+    in property <[float]> history;
+    in property <int> seconds-per-sample: 2;
+    in property <[IssueRow]> issues;
+    in property <[AppRow]> rows;
+    in property <int> count-all;
+    in property <int> count-safe;
+    in property <int> count-review;
+    in property <int> count-protected;
+    in property <Detail> detail;
+    in property <[MemberRow]> members;
+    in property <[StartupRow]> startup;
+    in property <int> startup-enabled;
+    in property <[ServiceRow]> services;
+    in-out property <Dialog> dialog;
+    in property <[PickRow]> picks;
+    in property <string> pick-total;
+    in-out property <string> toast;
+    in property <bool> toast-ok;
+
+    callback view-changed();
+    callback select(string);
+    callback close-app(string);
+    callback force-app(string);
+    callback end-member(int);
+    callback toggle-efficiency();
+    callback open-location();
+    callback run-fix(int, string);
+    callback open-quick-fix();
+    callback toggle-pick(int);
+    callback dialog-accept();
+    callback optimize(int);
+    callback toggle-startup(int);
+    callback stop-service(string);
+    callback relaunch-admin();
+    pure callback chart([float], length, length, bool) -> string;
+}

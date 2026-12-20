@@ -1,0 +1,199 @@
+// Colores y piezas básicas de la interfaz.
+
+export global Theme {
+    out property <color> bg: #0e1218;
+    out property <color> side: #0a0d12;
+    out property <color> panel: #151a22;
+    out property <color> raised: #1d242f;
+    out property <color> hover: #222b38;
+    out property <color> line: #262f3c;
+    out property <color> text: #e8ecf2;
+    out property <color> muted: #9aa6b7;
+    out property <color> faint: #748195;
+
+    // Series de datos (validadas para daltonismo sobre `panel`).
+    out property <color> programs: #3987e5;
+    out property <color> windows: #199e70;
+    out property <color> shared: #9085e9;
+    out property <color> cache: #465265;
+    out property <color> free: #29323f;
+
+    // Estados: siempre acompañados de icono y texto.
+    out property <color> good: #3ecf8e;
+    out property <color> warn: #e5b454;
+    out property <color> bad: #f07178;
+
+    public pure function safety-color(s: int) -> color {
+        s == 0 ? good : s == 1 ? warn : muted
+    }
+    public pure function safety-icon(s: int) -> image {
+        s == 0 ? @image-url("icons/check.svg") : s == 1 ? @image-url("icons/alert.svg") : @image-url("icons/lock.svg")
+    }
+    public pure function safety-label(s: int) -> string {
+        s == 0 ? "Seguro" : s == 1 ? "Revisar" : "Protegido"
+    }
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+export component Icon inherits Image {
+    width: 16px;
+    height: 16px;
+    colorize: Theme.muted;
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    in property <image> icon;
+    callback clicked;
+
+    property <color> ink: !enabled ? Theme.faint : primary ? #0e1218 : danger ? Theme.bad : Theme.text;
+    height: 32px;
+    min-width: 76px;
+    border-radius: 7px;
+    border-width: primary && enabled ? 0px : 1px;
+    border-color: danger && enabled ? Theme.bad.with-alpha(45%) : Theme.line;
+    background: primary && enabled ? (touch.has-hover ? #ffffff : Theme.text) : touch.has-hover && enabled ? Theme.hover : Theme.raised;
+    animate background { duration: 90ms; }
+
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        spacing: 7px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; colorize: root.ink; width: 15px; height: 15px; }
+        }
+        Label { text: root.text; color: root.ink; font-weight: 600; font-size: 12.5px; }
+    }
+    if focus.has-focus: Rectangle {
+        x: -2px; y: -2px;
+        width: parent.width + 4px; height: parent.height + 4px;
+        border-radius: 9px; border-width: 2px; border-color: Theme.programs;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconBtn inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon { source: root.icon; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Estado de seguridad: color + icono + palabra, nunca solo color.
+export component Badge inherits Rectangle {
+    in property <int> safety;
+    width: 92px;
+    HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Theme.safety-icon(root.safety); colorize: Theme.safety-color(root.safety); width: 15px; height: 15px; }
+        }
+        Label { text: Theme.safety-label(root.safety); color: Theme.muted; font-size: 12px; }
+    }
+}
+
+export component AppIcon inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 26px;
+    width: size;
+    height: size;
+    if root.icon.width > 0: Image { source: root.icon; width: root.size; height: root.size; image-rendering: smooth; }
+    if root.icon.width == 0: Rectangle {
+        background: Theme.raised;
+        border-radius: 6px;
+        Icon { source: @image-url("icons/program.svg"); colorize: Theme.faint; width: root.size * 0.6; height: self.width; }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> active;
+    callback clicked;
+    height: 30px;
+    border-radius: 15px;
+    background: active ? Theme.text : touch.has-hover ? Theme.hover : Theme.raised;
+    accessible-role: radio-button;
+    accessible-label: text;
+    accessible-checked: active;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        spacing: 6px;
+        Label { text: root.text; color: root.active ? #0e1218 : Theme.text; font-size: 12.5px; font-weight: 600; }
+        Label { text: root.count; color: root.active ? #465265 : Theme.faint; font-size: 12px; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled;
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: checked ? Theme.programs : Theme.raised;
+    border-width: checked ? 0px : 1px;
+    border-color: Theme.faint;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checked: checked;
+    accessible-action-default => { root.toggled(); }
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 4px : 4px;
+        animate x { duration: 120ms; easing: ease-out; }
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.checked ? #ffffff : Theme.muted;
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+}
+
+export component PageHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 4px;
+    vertical-stretch: 0;
+    Label { text: root.title; font-size: 22px; font-weight: 650; }
+    Label { text: root.subtitle; color: Theme.muted; wrap: word-wrap; }
+}

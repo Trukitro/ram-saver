@@ -1,0 +1,45 @@
+# RAM Saver
+
+Muestra qué consume la RAM de tu PC con Windows, qué puedes cerrar sin riesgo y te deja hacerlo con un clic.
+
+## Qué hace
+
+- **Resumen:** RAM en uso por tus programas, Windows, núcleo, caché y libre, con sugerencias concretas.
+- **Tus programas / Windows:** cada programa agrupa sus procesos y se clasifica como *Seguro*, *Revisar* o *Protegido*, con el motivo.
+- **Arranque:** activa o desactiva lo que se abre al encender el PC. No borra nada.
+- **Optimizar:** libera memoria sin cerrar programas, en tres niveles, y detiene servicios opcionales hasta el próximo reinicio.
+- **Avisos:** programas bloqueados, posibles fugas de memoria y procesos que imitan a los de Windows.
+
+Está hecha en Rust con [Slint](https://slint.dev) y dibuja sin GPU ni navegador: la propia app ocupa unos 12 MB de RAM privada.
+
+## Requisitos
+
+- Windows 10 u 11 de 64 bits
+- Para compilar: Rust estable (edición 2024) y las herramientas de C++ de Visual Studio
+
+## Uso
+
+```powershell
+cargo run --release            # abre la app
+cargo test                     # pruebas
+.\target\release\ram-saver.exe --report | more   # el análisis en texto
+```
+
+No necesita administrador, salvo para las optimizaciones *Profunda* y *Completa*, detener servicios y cambiar el arranque de todos los usuarios.
+
+## Cómo decide si algo es seguro
+
+1. Lo que Windows marca como crítico, los antivirus y los componentes del sistema están **protegidos**: no se ofrece cerrarlos y el motor también se niega.
+2. Lo catalogado en `src/engine/kb.rs` usa su ficha. Para añadir un programa basta una línea.
+3. Lo desconocido siempre es **Revisar**, nunca *Seguro*.
+
+Al cerrar, primero se pide por las buenas. Si el programa deja una ventana abierta (por ejemplo, para guardar), se respeta.
+
+## Estructura
+
+| Ruta | Contenido |
+|---|---|
+| `src/engine/` | Lectura del sistema, clasificación, análisis y acciones |
+| `src/ui.rs` | Puente entre el motor y la interfaz |
+| `ui/` | Interfaz en Slint e iconos SVG |
+| `assets/logo.svg` | Logo; el `.ico` del ejecutable se genera desde aquí al compilar |

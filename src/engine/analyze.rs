@@ -1,0 +1,536 @@
+//! Agrupa procesos en programas, sigue su evolución y detecta problemas.
+
+use super::{
+    classify::{Facts, Safety, classify, in_windows_dir},
+    kb,
+    memory::{self, MemoryStatus, ratio},
+    process::{Process, ProcessReader},
+    services::{self, Service},
+};
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet, VecDeque},
+    time::{Duration, Instant},
+};
+
+pub const MB: u64 = 1024 * 1024;
+pub const GB: u64 = 1024 * MB;
+const HISTORY_STEP: Duration = Duration::from_secs(10);
+const HISTORY_LEN: usize = 60;
+
+/// Procesos auxiliares que pertenecen al programa que los lanzó.
+#[rustfmt::skip]
+const ATTACHED: &[&str] = &[
+    "msedgewebview2.exe", "conhost.exe", "openconsole.exe", "crashpad_handler.exe", "qtwebengineprocess.exe",
+    "steamwebhelper.exe", "epicwebhelper.exe",
+];
+/// Padres que lanzan de todo: no son "dueños" de sus hijos.
+const GENERIC_PARENTS: &[&str] = &["explorer.exe", "svchost.exe", "services.exe", "userinit.exe", "sihost.exe"];
+
+/// Identidad exacta de un proceso: el PID solo no basta porque Windows los recicla.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub pid: u32,
+    pub created: i64,
+    pub private: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Member {
+    pub target: Target,
+    pub label: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct App {
+    pub key: String,
+    pub name: String,
+    pub exe: String,
+    pub path: String,
+    pub company: String,
+    pub what: String,
+    pub reason: &'static str,
+    pub safety: Safety,
+    pub windows: bool,
+    pub impostor: bool,
+    pub private: u64,
+    /// Porcentaje de toda la CPU.
+    pub cpu: f32,
+    /// Está trabajando: usa más del 5 % de un núcleo (música, llamada, descarga...).
+    pub busy: bool,
+    /// Lanzó otro programa que sigue abierto (p. ej. Steam con un juego en marcha).
+    pub has_guest: bool,
+    pub members: Vec<Member>,
+    pub hwnds: Vec<isize>,
+    pub hung: bool,
+    /// Segundos desde la última vez en primer plano (None: nunca desde que miramos).
+    pub idle_secs: Option<u64>,
+    pub foreground: bool,
+    /// Crecimiento sostenido de memoria, en bytes, si parece una fuga.
+    pub leak: Option<u64>,
+    /// Cambio de memoria en los últimos minutos.
+    pub trend: i64,
+}
+
+impl App {
+    pub fn targets(&self) -> Vec<Target> {
+        self.members.iter().map(|m| m.target).collect()
+    }
+    /// Se puede cerrar ya sin molestar: seguro, sin actividad y no es lo que usas ahora.
+    pub fn quick_win(&self) -> bool {
+        self.safety == Safety::Safe
+            && !self.foreground
+            && !self.busy
+            && !self.has_guest
+            && self.idle_secs.is_none_or(|s| s > 60)
+            && self.private > 15 * MB
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Critical,
+    Warning,
+    Tip,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    CloseSafe,
+    Review,
+    ForceClose,
+    OpenLocation,
+    GoOptimize,
+    None,
+}
+
+#[derive(Clone, Debug)]
+pub struct Issue {
+    pub severity: Severity,
+    pub title: String,
+    pub detail: String,
+    pub fix: Fix,
+    pub app_key: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct OptionalServiceState {
+    pub info: usize,
+    /// RAM del proceso, solo si el servicio no lo comparte con otros.
+    pub private: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    pub memory: MemoryStatus,
+    pub apps: Vec<App>,
+    pub issues: Vec<Issue>,
+    pub services: Vec<OptionalServiceState>,
+    pub programs_bytes: u64,
+    pub windows_bytes: u64,
+    /// Núcleo, drivers y memoria compartida: lo que no pertenece a ningún proceso.
+    pub shared_bytes: u64,
+}
+
+impl Snapshot {
+    pub fn app(&self, key: &str) -> Option<&App> {
+        self.apps.iter().find(|a| a.key == key)
+    }
+    pub fn quick_wins(&self) -> impl Iterator<Item = &App> {
+        self.apps.iter().filter(|a| a.quick_win())
+    }
+}
+
+pub struct Analyzer {
+    reader: ProcessReader,
+    cpu: HashMap<(u32, i64), i64>,
+    last_read: Instant,
+    history: HashMap<String, VecDeque<u64>>,
+    last_history: Option<Instant>,
+    last_foreground: HashMap<String, Instant>,
+    cores: f32,
+}
+
+impl Analyzer {
+    pub fn new() -> Self {
+        Self {
+            reader: ProcessReader::new(),
+            cpu: HashMap::new(),
+            last_read: Instant::now(),
+            history: HashMap::new(),
+            last_history: None,
+            last_foreground: HashMap::new(),
+            cores: std::thread::available_parallelism().map_or(1, |n| n.get()) as f32,
+        }
+    }
+
+    pub fn snapshot(&mut self) -> Snapshot {
+        let memory = memory::read();
+        let procs = self.reader.read();
+        let services = services::running();
+        let now = Instant::now();
+
+        let cpu = self.cpu_usage(&procs, now);
+        let mut apps = self.group(&procs, &services, &cpu, now);
+        self.track(&mut apps, now);
+        apps.sort_by_key(|a| Reverse(a.private));
+
+        let sum = |w: bool| apps.iter().filter(|a| a.windows == w).map(|a| a.private).sum::<u64>();
+        let (windows_bytes, programs_bytes) = (sum(true), sum(false));
+        Snapshot {
+            issues: find_issues(&apps, &memory),
+            services: optional_services(&services, &procs),
+            shared_bytes: memory.used().saturating_sub(windows_bytes + programs_bytes),
+            programs_bytes,
+            windows_bytes,
+            memory,
+            apps,
+        }
+    }
+
+    fn cpu_usage(&mut self, procs: &[Process], now: Instant) -> HashMap<u32, f32> {
+        let elapsed = now.duration_since(self.last_read).as_secs_f32().max(0.05);
+        self.last_read = now;
+        let mut usage = HashMap::with_capacity(procs.len());
+        let mut next = HashMap::with_capacity(procs.len());
+        for p in procs {
+            let id = (p.pid, p.created);
+            if let Some(prev) = self.cpu.get(&id) {
+                let secs = (p.cpu_time - prev).max(0) as f32 / 1e7;
+                usage.insert(p.pid, secs / elapsed / self.cores * 100.0);
+            }
+            next.insert(id, p.cpu_time);
+        }
+        self.cpu = next;
+        usage
+    }
+
+    fn group(&mut self, procs: &[Process], services: &[Service], cpu: &HashMap<u32, f32>, now: Instant) -> Vec<App> {
+        let by_pid: HashMap<u32, &Process> = procs.iter().map(|p| (p.pid, p)).collect();
+        let mut hosted: HashMap<u32, Vec<&Service>> = HashMap::new();
+        for s in services {
+            hosted.entry(s.pid).or_default().push(s);
+        }
+        let hosts: HashSet<String> = procs
+            .iter()
+            .filter(|p| !p.path.is_empty() && !in_windows_dir(&p.path))
+            .filter_map(|p| {
+                let parent = by_pid.get(&p.parent).filter(|x| x.created <= p.created)?;
+                let (child, host) = (group_key(owner(p, &by_pid)), group_key(owner(parent, &by_pid)));
+                (child != host).then_some(host)
+            })
+            .collect();
+        let mut groups: HashMap<String, Vec<&Process>> = HashMap::new();
+        for p in procs {
+            groups.entry(group_key(owner(p, &by_pid))).or_default().push(p);
+        }
+
+        let me = std::process::id();
+        let mut apps = Vec::with_capacity(groups.len());
+        for (key, mut members) in groups {
+            members.sort_by_key(|p| Reverse(p.private));
+            // El proceso representativo es el dueño, no un auxiliar más pesado.
+            let main = members.iter().find(|p| group_key(p) == key).copied().unwrap_or(members[0]);
+            let meta = self.reader.meta(&main.path);
+            let verdict = classify(&Facts {
+                exe: &main.name,
+                path: &main.path,
+                company: &meta.company,
+                critical: members.iter().any(|p| p.critical),
+                has_window: members.iter().any(|p| !p.windows.is_empty()),
+                has_service: members.iter().any(|p| hosted.contains_key(&p.pid)),
+                is_self: members.iter().any(|p| p.pid == me),
+            });
+            let known = if verdict.impostor { None } else { kb::find(&main.name) };
+            let stem = main.name.strip_suffix(".exe").unwrap_or(&main.name);
+            let name = match known {
+                Some(k) => k.name.to_owned(),
+                None if !verdict.impostor && !meta.description.is_empty() => meta.description.clone(),
+                None => stem.to_owned(),
+            };
+            let what = match known {
+                Some(k) => k.what.to_owned(),
+                None if meta.company.is_empty() => "Programa sin editor identificado.".into(),
+                None => format!("Programa de {}.", meta.company.trim_end_matches('.')),
+            };
+            let foreground = members.iter().any(|p| p.foreground);
+            if foreground {
+                self.last_foreground.insert(key.clone(), now);
+            }
+            let cpu: f32 = members.iter().filter_map(|p| cpu.get(&p.pid)).sum();
+            apps.push(App {
+                name,
+                what,
+                exe: main.name.clone(),
+                path: main.path.clone(),
+                company: meta.company,
+                reason: verdict.reason,
+                safety: verdict.safety,
+                windows: verdict.windows,
+                impostor: verdict.impostor,
+                private: members.iter().map(|p| p.private).sum(),
+                busy: cpu * self.cores > 5.0,
+                has_guest: hosts.contains(&key),
+                cpu,
+                hwnds: members.iter().flat_map(|p| p.windows.iter().copied()).collect(),
+                hung: members.iter().any(|p| p.hung),
+                idle_secs: self.last_foreground.get(&key).map(|t| now.duration_since(*t).as_secs()),
+                foreground,
+                leak: None,
+                trend: 0,
+                members: members
+                    .iter()
+                    .map(|p| Member {
+                        target: Target { pid: p.pid, created: p.created, private: p.private },
+                        label: member_label(p, &hosted),
+                    })
+                    .collect(),
+                key,
+            });
+        }
+        apps
+    }
+
+    /// Guarda el historial y marca crecimientos sospechosos.
+    fn track(&mut self, apps: &mut [App], now: Instant) {
+        if self.last_history.is_none_or(|t| now.duration_since(t) >= HISTORY_STEP) {
+            self.last_history = Some(now);
+            let mut next = HashMap::with_capacity(apps.len());
+            for app in apps.iter() {
+                let mut h = self.history.remove(&app.key).unwrap_or_default();
+                if h.len() == HISTORY_LEN {
+                    h.pop_front();
+                }
+                h.push_back(app.private);
+                next.insert(app.key.clone(), h);
+            }
+            self.history = next;
+        }
+        for app in apps {
+            if let Some(h) = self.history.get(&app.key) {
+                app.leak = detect_leak(h);
+                app.trend = app.private as i64 - h[0] as i64;
+            }
+        }
+    }
+}
+
+/// Una fuga no es "usa mucho", es "no para de crecer": exigimos al menos 4 minutos,
+/// +200 MB, +35 % y que casi nunca baje.
+fn detect_leak(h: &VecDeque<u64>) -> Option<u64> {
+    if h.len() < 24 {
+        return None;
+    }
+    let (first, last) = (h[0], h[h.len() - 1]);
+    let growth = last.checked_sub(first)?;
+    let rising = h.iter().zip(h.iter().skip(1)).filter(|(a, b)| b >= a).count();
+    // La segunda mitad también debe crecer: descarta programas que solo estaban cargando.
+    let second_half = last.saturating_sub(h[h.len() / 2]);
+    let steady = rising * 100 >= (h.len() - 1) * 80;
+    (growth > 200 * MB && growth * 100 > first * 35 && second_half * 3 > growth && steady).then_some(growth)
+}
+
+fn owner<'a>(p: &'a Process, by_pid: &HashMap<u32, &'a Process>) -> &'a Process {
+    let mut cur = p;
+    for _ in 0..8 {
+        if !ATTACHED.contains(&cur.name.to_lowercase().as_str()) {
+            return cur;
+        }
+        match by_pid.get(&cur.parent) {
+            // Un padre más joven que el hijo es un PID reutilizado.
+            Some(parent)
+                if parent.created <= cur.created
+                    && !GENERIC_PARENTS.contains(&parent.name.to_lowercase().as_str()) =>
+            {
+                cur = parent
+            }
+            _ => return cur,
+        }
+    }
+    cur
+}
+
+fn group_key(p: &Process) -> String {
+    let origin = if p.path.is_empty() || in_windows_dir(&p.path) { "win" } else { "app" };
+    format!("{origin}:{}", p.name.to_lowercase())
+}
+
+fn member_label(p: &Process, hosted: &HashMap<u32, Vec<&Service>>) -> String {
+    match hosted.get(&p.pid) {
+        Some(s) if s.len() == 1 => s[0].display.clone(),
+        Some(s) => format!("{} y {} más", s[0].display, s.len() - 1),
+        None if !p.title.is_empty() => p.title.clone(),
+        None if !p.role.is_empty() => p.role.into(),
+        None => p.name.clone(),
+    }
+}
+
+fn optional_services(running: &[Service], procs: &[Process]) -> Vec<OptionalServiceState> {
+    let state = |(info, o): (usize, &kb::OptionalService)| {
+        let s = running.iter().find(|s| s.name.eq_ignore_ascii_case(o.name))?;
+        let alone = running.iter().filter(|x| x.pid == s.pid).count() == 1;
+        let private = procs.iter().find(|p| alone && p.pid == s.pid).map(|p| p.private);
+        Some(OptionalServiceState { info, private })
+    };
+    kb::OPTIONAL_SERVICES.iter().enumerate().filter_map(state).collect()
+}
+
+fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
+    let mut out = Vec::new();
+    let mut add = |severity, title: String, detail: String, fix, app_key: &str| {
+        out.push(Issue { severity, title, detail, fix, app_key: app_key.into() })
+    };
+
+    if m.commit_pct() > 90.0 {
+        add(
+            Severity::Critical,
+            "Windows está a punto de quedarse sin memoria".into(),
+            format!(
+                "Está comprometido el {:.0} % del límite (RAM + archivo de paginación). Cierra ya los programas pesados.",
+                m.commit_pct()
+            ),
+            Fix::GoOptimize,
+            "",
+        );
+    } else if m.used_pct() > 88.0 {
+        add(
+            Severity::Warning,
+            "La RAM está casi llena".into(),
+            "Windows empieza a usar el disco como memoria y todo va más lento.".into(),
+            Fix::GoOptimize,
+            "",
+        );
+    }
+    if m.nonpaged > (2 * GB).max(m.total / 10) {
+        add(
+            Severity::Warning,
+            "Un driver podría estar acumulando memoria".into(),
+            format!(
+                "El núcleo retiene {} que no puede liberar. Actualiza los drivers de red y gráfica, y reinicia el PC.",
+                human(m.nonpaged)
+            ),
+            Fix::None,
+            "",
+        );
+    }
+
+    for a in apps {
+        let closable = a.safety != Safety::Protected;
+        if a.impostor {
+            add(
+                Severity::Critical,
+                format!("«{}» puede no ser lo que dice", a.exe),
+                "Usa el nombre de un proceso de Windows, pero está en otra carpeta. Analízalo con tu antivirus.".into(),
+                Fix::OpenLocation,
+                &a.key,
+            );
+        } else if a.hung && closable {
+            add(
+                Severity::Warning,
+                format!("{} no responde", a.name),
+                format!("Está bloqueado y retiene {}. Espera un poco o fuerza su cierre.", human(a.private)),
+                Fix::ForceClose,
+                &a.key,
+            );
+        } else if let Some(g) = a.leak {
+            add(
+                Severity::Warning,
+                format!("{} no para de crecer", a.name),
+                format!("Ha sumado {} en pocos minutos sin soltarlos: posible fuga de memoria.", human(g)),
+                if closable { Fix::Review } else { Fix::None },
+                &a.key,
+            );
+        }
+    }
+
+    for a in apps.iter().filter(|a| a.quick_win() && a.private > 80 * MB).take(5) {
+        let idle = match a.idle_secs {
+            Some(s) if s >= 120 => format!("Sin usar desde hace {} min.", s / 60),
+            _ => "Está en segundo plano.".into(),
+        };
+        add(
+            Severity::Tip,
+            format!("Cierra {} y recupera {}", a.name, human(a.private)),
+            format!("{idle} {}", a.what),
+            Fix::CloseSafe,
+            &a.key,
+        );
+    }
+    let heavy = |a: &&App| {
+        a.safety == Safety::Caution
+            && a.leak.is_none()
+            && !a.hung
+            && !a.impostor
+            && a.private > (m.total / 12).max(700 * MB)
+    };
+    for a in apps.iter().filter(heavy).take(3) {
+        let n = a.members.len();
+        add(
+            Severity::Tip,
+            format!("{} usa {}", a.name, human(a.private)),
+            format!(
+                "Es el {:.0} % de tu RAM, en {n} {}. Revisa si necesitas todo lo que tiene abierto.",
+                ratio(a.private, m.total) * 100.0,
+                if n == 1 { "proceso" } else { "procesos" }
+            ),
+            Fix::Review,
+            &a.key,
+        );
+    }
+    out.sort_by_key(|i| i.severity);
+    out
+}
+
+pub fn human(bytes: u64) -> String {
+    if bytes >= GB {
+        format!("{:.1} GB", bytes as f64 / GB as f64)
+    } else if bytes > 0 && bytes < MB {
+        "<1 MB".into()
+    } else {
+        format!("{:.0} MB", bytes as f64 / MB as f64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake(pid: u32, parent: u32, name: &str, created: i64) -> Process {
+        Process { pid, parent, name: name.into(), created, path: format!(r"C:\Apps\{name}"), ..Default::default() }
+    }
+
+    #[test]
+    fn webview_belongs_to_its_host() {
+        let ps = [fake(1, 0, "host.exe", 10), fake(2, 1, "msedgewebview2.exe", 11), fake(3, 2, "msedgewebview2.exe", 12)];
+        let map = ps.iter().map(|p| (p.pid, p)).collect();
+        assert_eq!(owner(&ps[2], &map).pid, 1);
+    }
+
+    #[test]
+    fn recycled_parent_pid_is_ignored() {
+        let ps = [fake(1, 0, "otro.exe", 50), fake(2, 1, "msedgewebview2.exe", 11)];
+        let map = ps.iter().map(|p| (p.pid, p)).collect();
+        assert_eq!(owner(&ps[1], &map).pid, 2);
+    }
+
+    #[test]
+    fn leak_needs_sustained_growth() {
+        let series = |f: fn(u64) -> u64| (0..40).map(|i| f(i) * MB).collect::<VecDeque<u64>>();
+        assert!(detect_leak(&series(|i| 300 + i * 15)).is_some());
+        assert!(detect_leak(&series(|_| 900)).is_none());
+        // Carga inicial fuerte y luego estable: no es una fuga.
+        assert!(detect_leak(&series(|i| 200 + i.min(8) * 100)).is_none());
+        // Dientes de sierra: el programa sí libera memoria.
+        assert!(detect_leak(&series(|i| 300 + i * 10 + (i % 2) * 200)).is_none());
+    }
+
+    #[test]
+    fn live_snapshot_is_consistent() {
+        let s = Analyzer::new().snapshot();
+        assert!(s.memory.total > GB && s.memory.used() < s.memory.total);
+        assert!(s.apps.len() > 10);
+        assert_eq!(s.app("win:svchost.exe").expect("svchost siempre existe").safety, Safety::Protected);
+        assert!(s.programs_bytes + s.windows_bytes <= s.memory.total);
+        assert!(s.quick_wins().all(|a| a.safety == Safety::Safe));
+    }
+}

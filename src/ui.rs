@@ -1,0 +1,706 @@
+//! Puente entre el motor y la interfaz.
+//!
+//! Un hilo lee el sistema y envía instantáneas; las acciones corren en su propio
+//! hilo. La interfaz nunca espera a Windows.
+
+use crate::engine::{
+    actions::{self, Level, Outcome},
+    analyze::{Analyzer, App, Fix, MB, Severity, Snapshot, human},
+    classify::Safety,
+    icons, kb,
+    memory::{self, ratio},
+    services,
+    startup::{self, StartupItem},
+    win,
+};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, VecModel};
+use std::{
+    cell::RefCell,
+    cmp::Reverse,
+    collections::{HashMap, HashSet, VecDeque},
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError, Sender},
+    },
+    time::{Duration, Instant},
+};
+
+slint::include_modules!();
+
+const TICK: Duration = Duration::from_secs(2);
+/// 150 muestras × 2 s = 5 minutos.
+const HISTORY: usize = 150;
+const RESORT_EVERY: Duration = Duration::from_secs(8);
+static MINIMIZED: AtomicBool = AtomicBool::new(false);
+
+type IconData = (String, Option<Vec<u8>>);
+
+struct Update {
+    snapshot: Snapshot,
+    history: Vec<f32>,
+    icons: Vec<IconData>,
+    startup: Option<Vec<StartupItem>>,
+}
+
+enum Pending {
+    Close { key: String, force: bool },
+    EndProcess { key: String, pid: u32 },
+    QuickFix,
+    StopService(String),
+}
+
+#[derive(Default)]
+struct Models {
+    rows: Rc<VecModel<AppRow>>,
+    issues: Rc<VecModel<IssueRow>>,
+    members: Rc<VecModel<MemberRow>>,
+    startup: Rc<VecModel<StartupRow>>,
+    services: Rc<VecModel<ServiceRow>>,
+    picks: Rc<VecModel<PickRow>>,
+    history: Rc<VecModel<f32>>,
+}
+
+struct State {
+    ui: slint::Weak<AppWindow>,
+    refresh: Sender<()>,
+    snapshot: Snapshot,
+    startup: Vec<StartupItem>,
+    icons: HashMap<String, Image>,
+    models: Models,
+    selected: String,
+    efficient: HashSet<String>,
+    order: Vec<String>,
+    last_sort: Instant,
+    pending: Option<Pending>,
+    toast_timer: Timer,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+/// Acceso al estado desde el hilo de la interfaz.
+fn with(f: impl FnOnce(&mut State, &Logic)) {
+    STATE.with(|s| {
+        if let Ok(mut guard) = s.try_borrow_mut()
+            && let Some(state) = guard.as_mut()
+            && let Some(ui) = state.ui.upgrade()
+        {
+            f(state, &ui.global::<Logic>());
+        }
+    })
+}
+
+pub fn run() -> Result<(), slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    let (tx, rx) = mpsc::channel();
+    let models = Models::default();
+
+    let l = ui.global::<Logic>();
+    l.set_admin(win::is_elevated());
+    l.set_rows(models.rows.clone().into());
+    l.set_issues(models.issues.clone().into());
+    l.set_members(models.members.clone().into());
+    l.set_startup(models.startup.clone().into());
+    l.set_services(models.services.clone().into());
+    l.set_picks(models.picks.clone().into());
+    l.set_history(models.history.clone().into());
+    l.set_seconds_per_sample(TICK.as_secs() as i32);
+    connect(&l);
+
+    STATE.set(Some(State {
+        ui: ui.as_weak(),
+        refresh: tx,
+        snapshot: Snapshot::default(),
+        startup: Vec::new(),
+        icons: HashMap::new(),
+        models,
+        selected: String::new(),
+        efficient: HashSet::new(),
+        order: Vec::new(),
+        last_sort: Instant::now(),
+        pending: None,
+        toast_timer: Timer::default(),
+    }));
+
+    std::thread::spawn(move || sampler(rx));
+    ui.run()
+}
+
+// ── Hilo de muestreo ────────────────────────────────────────────────────
+
+fn sampler(rx: mpsc::Receiver<()>) {
+    icons::init_thread();
+    let mut analyzer = Analyzer::new();
+    let mut history: VecDeque<f32> = VecDeque::with_capacity(HISTORY);
+    let mut sent_icons: HashSet<String> = HashSet::new();
+    let mut tick = 0u32;
+    let mut forced = true;
+
+    loop {
+        // Minimizada apenas trabaja: solo apunta el uso total y analiza cada 10 s.
+        let full = forced || !MINIMIZED.load(Ordering::Relaxed) || tick.is_multiple_of(5);
+        if !forced || history.is_empty() {
+            if history.len() == HISTORY {
+                history.pop_front();
+            }
+            history.push_back(memory::read().used_pct() / 100.0);
+        }
+        if full {
+            let snapshot = analyzer.snapshot();
+            let startup = (forced || tick.is_multiple_of(5)).then(startup::list);
+            let paths = snapshot.apps.iter().map(|a| &a.path).chain(startup.iter().flatten().map(|s| &s.exe));
+            let mut icons = Vec::new();
+            for path in paths {
+                if !path.is_empty() && sent_icons.insert(path.clone()) {
+                    icons.push((path.clone(), icons::load(path)));
+                }
+            }
+            let update = Update { snapshot, history: history.iter().copied().collect(), icons, startup };
+            if slint::invoke_from_event_loop(move || apply(update)).is_err() {
+                return;
+            }
+        }
+        tick = tick.wrapping_add(1);
+        forced = match rx.recv_timeout(TICK) {
+            Ok(()) => true,
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+    }
+}
+
+fn apply(u: Update) {
+    with(|s, l| {
+        if let Some(ui) = s.ui.upgrade() {
+            MINIMIZED.store(ui.window().is_minimized(), Ordering::Relaxed);
+        }
+        for (path, data) in u.icons {
+            if let Some(px) = data {
+                let n = icons::SIZE as u32;
+                let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&px, n, n);
+                s.icons.insert(path, Image::from_rgba8(buf));
+            }
+        }
+        s.snapshot = u.snapshot;
+        if let Some(st) = u.startup {
+            s.startup = st;
+        }
+        s.models.history.set_vec(u.history);
+        l.set_ready(true);
+        s.render_overview(l);
+        s.render_issues();
+        s.render_apps(l, false);
+        s.render_detail(l);
+        s.render_startup(l);
+        s.render_services();
+    });
+}
+
+/// Actualiza un modelo tocando solo las filas que cambian: sin parpadeos y sin perder el scroll.
+fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, new: Vec<T>) {
+    let old = model.row_count();
+    let len = new.len();
+    for (i, row) in new.into_iter().enumerate() {
+        if i >= old {
+            model.push(row);
+        } else if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+    for i in (len..old).rev() {
+        model.remove(i);
+    }
+}
+
+// ── Del motor a la pantalla ─────────────────────────────────────────────
+
+impl State {
+    fn icon(&self, path: &str) -> Image {
+        self.icons.get(path).cloned().unwrap_or_default()
+    }
+
+    fn render_overview(&self, l: &Logic) {
+        let s = &self.snapshot;
+        let m = &s.memory;
+        let pct = m.used_pct();
+        let available = human(m.available);
+        let using = format!("{} de {} en uso.", human(m.used()), human(m.total));
+        let (headline, advice) = match pct {
+            p if p < 60.0 => ("Tu PC va holgado", format!("Quedan {available} disponibles. No necesitas cerrar nada.")),
+            p if p < 78.0 => ("Uso normal", format!("Quedan {available} disponibles para lo que abras.")),
+            p if p < 88.0 => ("Empieza a ir justo", format!("Quedan {available}. Cerrar algo te dará margen.")),
+            _ => ("La RAM está casi llena", format!("Solo quedan {available}. Cierra algo para que el PC no vaya lento.")),
+        };
+        let quick: Vec<&App> = s.quick_wins().collect();
+        let r = |b| ratio(b, m.total);
+        let free = m.available.saturating_sub(m.cached);
+        l.set_overview(Overview {
+            used_pct: pct.round() as i32,
+            headline: headline.into(),
+            advice: format!("{using} {advice}").into(),
+            programs: human(s.programs_bytes).into(),
+            programs_ratio: r(s.programs_bytes),
+            windows: human(s.windows_bytes).into(),
+            windows_ratio: r(s.windows_bytes),
+            shared: human(s.shared_bytes).into(),
+            shared_ratio: r(s.shared_bytes),
+            cache: human(m.cached).into(),
+            cache_ratio: r(m.cached),
+            free: human(free).into(),
+            free_ratio: r(free),
+            quick_bytes: human(quick.iter().map(|a| a.private).sum()).into(),
+            quick_count: quick.len() as i32,
+            commit: format!(
+                "Reservado por los programas: {} de {} (RAM + archivo de paginación).",
+                human(m.commit),
+                human(m.commit_limit)
+            )
+            .into(),
+            kernel: "Drivers, gráficos y archivos en uso".into(),
+        });
+        let me = std::process::id();
+        let own = s.apps.iter().flat_map(|a| &a.members).find(|m| m.target.pid == me);
+        l.set_self_mem(own.map_or("—".into(), |m| human(m.target.private)).into());
+    }
+
+    fn render_issues(&self) {
+        let rows = self.snapshot.issues.iter().map(|i| IssueRow {
+            severity: match i.severity {
+                Severity::Critical => 0,
+                Severity::Warning => 1,
+                Severity::Tip => 2,
+            },
+            title: i.title.as_str().into(),
+            detail: i.detail.as_str().into(),
+            fix: i.fix as i32,
+            action: match i.fix {
+                Fix::CloseSafe => "Cerrar",
+                Fix::Review => "Revisar",
+                Fix::ForceClose => "Forzar cierre",
+                Fix::OpenLocation => "Ver archivo",
+                Fix::GoOptimize => "Optimizar",
+                Fix::None => "",
+            }
+            .into(),
+            key: i.app_key.as_str().into(),
+            icon: self.snapshot.app(&i.app_key).map(|a| self.icon(&a.path)).unwrap_or_default(),
+        });
+        sync(&self.models.issues, rows.collect());
+    }
+
+    fn render_apps(&mut self, l: &Logic, resort: bool) {
+        let page = l.get_page();
+        if page != 1 && page != 2 {
+            return;
+        }
+        let query = l.get_search().to_lowercase();
+        let apps: Vec<&App> = self
+            .snapshot
+            .apps
+            .iter()
+            .filter(|a| a.windows == (page == 2))
+            .filter(|a| a.name.to_lowercase().contains(&query) || a.exe.to_lowercase().contains(&query))
+            .collect();
+        let count = |s| apps.iter().filter(|a| a.safety == s).count() as i32;
+        l.set_count_all(apps.len() as i32);
+        l.set_count_safe(count(Safety::Safe));
+        l.set_count_review(count(Safety::Caution));
+        l.set_count_protected(count(Safety::Protected));
+
+        // La lista no se reordena mientras el ratón está encima: evita cerrar lo que no era.
+        let hovering = !l.get_hover_key().is_empty();
+        if resort || (!hovering && self.last_sort.elapsed() > RESORT_EVERY) {
+            self.last_sort = Instant::now();
+            self.order = apps.iter().map(|a| a.key.clone()).collect();
+        }
+        let rank: HashMap<&str, usize> = self.order.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
+        let max = apps.iter().map(|a| a.private).max().unwrap_or(1);
+
+        let sections = [
+            (Safety::Safe, 1, "Puedes cerrarlos sin problema"),
+            (Safety::Caution, 2, "Revísalos antes de cerrarlos"),
+            (Safety::Protected, 3, "No los cierres"),
+        ];
+        let filter = l.get_filter();
+        let mut rows = Vec::new();
+        for (safety, id, title) in sections {
+            let mut group: Vec<&App> = apps.iter().copied().filter(|a| a.safety == safety).collect();
+            if group.is_empty() || (filter != 0 && filter != id) {
+                continue;
+            }
+            group.sort_by_key(|a| (rank.get(a.key.as_str()).copied().unwrap_or(usize::MAX), Reverse(a.private)));
+            rows.push(AppRow {
+                header: title.into(),
+                sub: human(group.iter().map(|a| a.private).sum()).into(),
+                ..Default::default()
+            });
+            rows.extend(group.iter().map(|a| AppRow {
+                header: SharedString::new(),
+                key: a.key.as_str().into(),
+                name: a.name.as_str().into(),
+                sub: a.what.as_str().into(),
+                mem: human(a.private).into(),
+                ratio: ratio(a.private, max),
+                trend: trend(a.trend).into(),
+                growing: a.leak.is_some(),
+                safety: safety_code(a.safety),
+                icon: self.icon(&a.path),
+            }));
+        }
+        sync(&self.models.rows, rows);
+    }
+
+    fn render_detail(&mut self, l: &Logic) {
+        let Some(a) = self.snapshot.app(&self.selected) else {
+            self.selected.clear();
+            l.set_detail(Detail::default());
+            return;
+        };
+        l.set_detail(Detail {
+            key: a.key.as_str().into(),
+            name: a.name.as_str().into(),
+            company: if a.company.is_empty() { a.exe.as_str() } else { a.company.as_str() }.into(),
+            what: a.what.as_str().into(),
+            reason: a.reason.into(),
+            safety: safety_code(a.safety),
+            mem: human(a.private).into(),
+            cpu: format!("{:.1} %", a.cpu).into(),
+            activity: match a.idle_secs {
+                _ if a.foreground => "Ahora".into(),
+                Some(s) if s < 60 => "Hace poco".into(),
+                Some(s) => format!("Hace {} min", s / 60).into(),
+                None if a.hwnds.is_empty() => "Sin ventana".into(),
+                None => "—".into(),
+            },
+            path: if a.path.starts_with('\\') { "" } else { a.path.as_str() }.into(),
+            efficient: self.efficient.contains(&a.key),
+            icon: self.icon(&a.path),
+        });
+        let members = a.members.iter().map(|m| MemberRow {
+            pid: m.target.pid as i32,
+            label: m.label.as_str().into(),
+            mem: human(m.target.private).into(),
+        });
+        sync(&self.models.members, members.collect());
+    }
+
+    fn render_startup(&self, l: &Logic) {
+        l.set_startup_enabled(self.startup.iter().filter(|s| s.enabled).count() as i32);
+        let rows = self.startup.iter().map(|s| {
+            let exe = s.exe.rsplit('\\').next().unwrap_or_default();
+            let name = s.id.trim_end_matches(".lnk").trim_start_matches("electron.app.").trim();
+            let running = self.snapshot.apps.iter().find(|a| {
+                a.path.eq_ignore_ascii_case(&s.exe) || (!a.windows && a.name.eq_ignore_ascii_case(name))
+            });
+            let what = match (kb::find(exe), running) {
+                (Some(k), _) => k.what,
+                (None, Some(a)) => a.what.as_str(),
+                _ => s.exe.as_str(),
+            };
+            StartupRow {
+                name: name.into(),
+                sub: if s.machine { format!("Todos los usuarios · {what}") } else { what.to_owned() }.into(),
+                mem: running.map_or(String::new(), |a| format!("usa {} ahora", human(a.private))).into(),
+                enabled: s.enabled,
+                icon: self.icon(running.map_or(&s.exe, |a| &a.path)),
+            }
+        });
+        sync(&self.models.startup, rows.collect());
+    }
+
+    fn render_services(&self) {
+        let rows = self.snapshot.services.iter().map(|s| {
+            let info = &kb::OPTIONAL_SERVICES[s.info];
+            ServiceRow {
+                name: info.name.into(),
+                title: info.title.into(),
+                what: info.what.into(),
+                mem: s.private.map_or(String::new(), human).into(),
+            }
+        });
+        sync(&self.models.services, rows.collect());
+    }
+
+    fn picked(&self) -> Vec<App> {
+        let keys = self.models.picks.iter().filter(|p| p.checked).map(|p| p.key);
+        keys.filter_map(|k| self.snapshot.app(&k).cloned()).collect()
+    }
+
+    fn render_pick_total(&self, l: &Logic) {
+        let total: u64 = self.picked().iter().map(|a| a.private).sum();
+        l.set_pick_total(if total == 0 { String::new() } else { human(total) }.into());
+    }
+
+    fn ask(&mut self, l: &Logic, pending: Pending, title: String, body: String, primary: &str, danger: bool) {
+        let kind = if matches!(pending, Pending::QuickFix) { 2 } else { 1 };
+        self.pending = Some(pending);
+        l.set_dialog(Dialog { kind, title: title.into(), body: body.into(), primary: primary.into(), danger });
+    }
+
+    fn toast(&self, l: &Logic, o: &Outcome) {
+        l.set_toast_ok(o.ok);
+        l.set_toast(o.message.as_str().into());
+        self.toast_timer.start(slint::TimerMode::SingleShot, Duration::from_secs(7), || {
+            with(|_, l| l.set_toast(SharedString::new()));
+        });
+    }
+
+    /// Ejecuta una acción sin bloquear la ventana.
+    fn run(&self, l: &Logic, label: String, job: impl FnOnce() -> Outcome + Send + 'static) {
+        self.run_then(l, label, job, |_, _| {});
+    }
+
+    fn run_then(
+        &self,
+        l: &Logic,
+        label: String,
+        job: impl FnOnce() -> Outcome + Send + 'static,
+        after: impl FnOnce(&mut State, bool) + Send + 'static,
+    ) {
+        if !l.get_busy().is_empty() {
+            return;
+        }
+        l.set_busy(label.into());
+        std::thread::spawn(move || {
+            let outcome = job();
+            let _ = slint::invoke_from_event_loop(move || {
+                with(|s, l| {
+                    l.set_busy(SharedString::new());
+                    after(s, outcome.ok);
+                    s.toast(l, &outcome);
+                    let _ = s.refresh.send(());
+                });
+            });
+        });
+    }
+
+    fn close(&mut self, l: &Logic, key: &str, force: bool) {
+        let Some(app) = self.snapshot.app(key).cloned() else { return };
+        // Lo seguro se cierra sin preguntar; lo demás siempre se confirma.
+        if app.safety == Safety::Safe && !force {
+            self.start_close(l, app, false);
+            return;
+        }
+        let (title, verb) = if force {
+            (format!("¿Forzar el cierre de {}?", app.name), "Forzar cierre")
+        } else {
+            (format!("¿Cerrar {}?", app.name), "Cerrar")
+        };
+        let body = if force {
+            "Se cerrará al instante y perderás lo que no hayas guardado.".to_owned()
+        } else if app.hwnds.is_empty() {
+            format!("{} No tiene ventana, así que se detendrá directamente.", app.reason)
+        } else {
+            format!("{} Si el programa te pregunta si quieres guardar, esperaremos tu respuesta.", app.reason)
+        };
+        self.ask(l, Pending::Close { key: key.into(), force }, title, body, verb, force);
+    }
+
+    fn start_close(&self, l: &Logic, app: App, force: bool) {
+        self.run(l, format!("Cerrando {}…", app.name), move || actions::close(&app, force));
+    }
+
+    /// Abre la ficha de un programa en su página.
+    fn review(&mut self, l: &Logic, key: &str) {
+        let Some(windows) = self.snapshot.app(key).map(|a| a.windows) else { return };
+        l.set_page(if windows { 2 } else { 1 });
+        l.set_filter(0);
+        l.set_search(SharedString::new());
+        self.selected = key.into();
+        self.render_apps(l, true);
+        self.render_detail(l);
+    }
+}
+
+fn safety_code(s: Safety) -> i32 {
+    match s {
+        Safety::Safe => 0,
+        Safety::Caution => 1,
+        Safety::Protected => 2,
+    }
+}
+
+fn trend(bytes: i64) -> String {
+    let size = bytes.unsigned_abs();
+    match bytes {
+        _ if size < 25 * MB => String::new(),
+        b if b > 0 => format!("+{}", human(size)),
+        _ => format!("−{}", human(size)),
+    }
+}
+
+// ── De la pantalla al motor ─────────────────────────────────────────────
+
+fn connect(l: &Logic) {
+    l.on_chart(|points, w, h, area| chart(&points, w, h, area));
+
+    l.on_view_changed(|| {
+        with(|s, l| {
+            l.set_hover_key(SharedString::new());
+            s.render_apps(l, true);
+        });
+    });
+    l.on_select(|key| {
+        with(|s, l| {
+            s.selected = key.into();
+            s.render_detail(l);
+        });
+    });
+    l.on_close_app(|key| with(|s, l| s.close(l, &key, false)));
+    l.on_force_app(|key| with(|s, l| s.close(l, &key, true)));
+    l.on_end_member(|pid| {
+        with(|s, l| {
+            let pid = pid as u32;
+            let Some(app) = s.snapshot.app(&s.selected) else { return };
+            let Some(m) = app.members.iter().find(|m| m.target.pid == pid) else { return };
+            let title = format!("¿Finalizar «{}»?", m.label);
+            let body = format!("Es solo una parte de {}. El resto seguirá abierto, aunque podría fallar.", app.name);
+            let pending = Pending::EndProcess { key: app.key.clone(), pid };
+            s.ask(l, pending, title, body, "Finalizar", true);
+        });
+    });
+    l.on_toggle_efficiency(|| {
+        with(|s, l| {
+            let Some(app) = s.snapshot.app(&s.selected).cloned() else { return };
+            let on = !s.efficient.contains(&app.key);
+            let key = app.key.clone();
+            let job = move || actions::set_efficiency(&app, on);
+            s.run_then(l, "Aplicando…".into(), job, move |s, ok| {
+                if ok && on {
+                    s.efficient.insert(key);
+                } else if ok {
+                    s.efficient.remove(&key);
+                }
+            });
+        });
+    });
+    l.on_open_location(|| {
+        with(|s, _| {
+            if let Some(a) = s.snapshot.app(&s.selected) {
+                actions::open_location(&a.path);
+            }
+        });
+    });
+    l.on_run_fix(|fix, key| {
+        with(|s, l| match fix {
+            f if f == Fix::CloseSafe as i32 => s.close(l, &key, false),
+            f if f == Fix::ForceClose as i32 => s.close(l, &key, true),
+            f if f == Fix::GoOptimize as i32 => l.set_page(4),
+            f if f == Fix::OpenLocation as i32 => {
+                if let Some(a) = s.snapshot.app(&key) {
+                    actions::open_location(&a.path);
+                }
+            }
+            _ => s.review(l, &key),
+        });
+    });
+    l.on_open_quick_fix(|| {
+        with(|s, l| {
+            let picks: Vec<_> = s
+                .snapshot
+                .quick_wins()
+                .map(|a| PickRow {
+                    key: a.key.as_str().into(),
+                    name: a.name.as_str().into(),
+                    what: a.what.as_str().into(),
+                    mem: human(a.private).into(),
+                    checked: true,
+                    icon: s.icon(&a.path),
+                })
+                .collect();
+            s.models.picks.set_vec(picks);
+            s.render_pick_total(l);
+            let body = "Están en segundo plano y Windows no los necesita. Desmarca los que quieras conservar.";
+            s.ask(l, Pending::QuickFix, "Cerrar lo que no estás usando".into(), body.into(), "Liberar", false);
+        });
+    });
+    l.on_toggle_pick(|i| {
+        with(|s, l| {
+            if let Some(mut p) = s.models.picks.row_data(i as usize) {
+                p.checked = !p.checked;
+                s.models.picks.set_row_data(i as usize, p);
+                s.render_pick_total(l);
+            }
+        });
+    });
+    l.on_dialog_accept(|| {
+        with(|s, l| {
+            l.set_dialog(Dialog::default());
+            match s.pending.take() {
+                Some(Pending::Close { key, force }) => {
+                    if let Some(app) = s.snapshot.app(&key).cloned() {
+                        s.start_close(l, app, force);
+                    }
+                }
+                Some(Pending::EndProcess { key, pid }) => {
+                    if let Some(app) = s.snapshot.app(&key).cloned() {
+                        s.run(l, "Finalizando…".into(), move || actions::end_process(&app, pid));
+                    }
+                }
+                Some(Pending::QuickFix) => {
+                    let apps = s.picked();
+                    s.run(l, format!("Cerrando {} programas…", apps.len()), move || actions::close_many(&apps));
+                }
+                Some(Pending::StopService(name)) => {
+                    s.run(l, "Deteniendo el servicio…".into(), move || match services::stop(&name) {
+                        Ok(()) => Outcome { ok: true, message: "Servicio detenido hasta el próximo reinicio.".into() },
+                        Err(message) => Outcome { ok: false, message },
+                    });
+                }
+                None => {}
+            }
+        });
+    });
+    l.on_optimize(|level| {
+        with(|s, l| {
+            let level = [Level::Gentle, Level::Deep, Level::Full][level.clamp(0, 2) as usize];
+            let apps = s.snapshot.apps.clone();
+            s.run(l, "Optimizando la memoria…".into(), move || actions::optimize(level, &apps));
+        });
+    });
+    l.on_toggle_startup(|i| {
+        with(|s, l| {
+            let Some(item) = s.startup.get(i as usize).cloned() else { return };
+            let on = !item.enabled;
+            match startup::set_enabled(&item, on) {
+                Ok(()) => {
+                    s.startup[i as usize].enabled = on;
+                    s.render_startup(l);
+                }
+                Err(message) => s.toast(l, &Outcome { ok: false, message }),
+            }
+        });
+    });
+    l.on_stop_service(|name| {
+        with(|s, l| {
+            let Some(info) = kb::OPTIONAL_SERVICES.iter().find(|o| name == o.name) else { return };
+            let title = format!("¿Detener {}?", info.title);
+            s.ask(l, Pending::StopService(name.into()), title, info.what.into(), "Detener", false);
+        });
+    });
+    l.on_relaunch_admin(|| {
+        if actions::relaunch_as_admin() {
+            let _ = slint::quit_event_loop();
+        }
+    });
+}
+
+/// Comandos SVG de la línea (o el área) del historial, en píxeles.
+fn chart(points: &ModelRc<f32>, w: f32, h: f32, area: bool) -> SharedString {
+    use std::fmt::Write;
+    let n = points.row_count();
+    if n < 2 || w <= 0.0 {
+        return SharedString::new();
+    }
+    let mut out = String::with_capacity(n * 14);
+    for (i, p) in points.iter().enumerate() {
+        let (x, y) = (w * i as f32 / (n - 1) as f32, h * (1.0 - p.clamp(0.0, 1.0)));
+        let _ = write!(out, "{}{x:.1} {y:.1} ", if i == 0 { 'M' } else { 'L' });
+    }
+    if area {
+        let _ = write!(out, "L{w:.1} {h:.1} L0 {h:.1} Z");
+    }
+    out.into()
+}
