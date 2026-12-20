@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::Write,
+    io::{self, Write},
     path::PathBuf,
     sync::{
         OnceLock,
@@ -31,6 +31,17 @@ pub fn dir() -> PathBuf {
     let dir = base.join("RAM Saver");
     let _ = fs::create_dir_all(&dir);
     dir
+}
+
+/// Escribe en un archivo aparte y lo cambia de golpe: un corte de luz no deja datos a medias.
+pub fn write_atomic(name: &str, data: &[u8]) -> io::Result<()> {
+    let path = dir().join(name);
+    let temp = path.with_extension("tmp");
+    let mut file = fs::File::create(&temp)?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(temp, path)
 }
 
 pub fn log(text: &str) {

@@ -1,6 +1,6 @@
 [package]
 name = "ram-saver"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "Analizador y optimizador de RAM para Windows, ligero y seguro"
 publish = false
@@ -39,6 +39,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_Time",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

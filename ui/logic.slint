@@ -19,6 +19,11 @@ export struct KernelRow { header: string, key: string, name: string, sub: string
 
 export struct KernelTab { name: string, mem: string }
 
+// Punto del historial: `x` e `y` de 0 a 1. `gap`: aquí empieza un tramo nuevo (el PC estaba apagado).
+export struct HistPoint { x: float, y: float, gap: bool, when: string, who: string }
+export struct HistTick { x: float, y: float, label: string }
+export struct HistRow { key: string, name: string, sub: string, value: string, ratio: float, icon: image }
+
 export struct IssueRow {
     severity: int,
     title: string,
@@ -92,6 +97,18 @@ export global Logic {
     in property <Overview> overview;
     in property <[float]> history;
     in property <int> seconds-per-sample: 2;
+    in-out property <int> hist-range: 0;
+    in property <[HistPoint]> hist-points;
+    in property <[HistTick]> hist-ticks;
+    in property <[HistTick]> hist-peaks;
+    in property <float> hist-limit;
+    in property <string> hist-avg;
+    in property <string> hist-peak;
+    in property <string> hist-peak-when;
+    in property <string> hist-critical;
+    in property <[HistRow]> hist-episodes;
+    in property <[HistRow]> hist-apps;
+    in property <bool> save-history;
     in property <[IssueRow]> issues;
     in property <[AppRow]> rows;
     in property <int> count-all;
@@ -143,5 +160,9 @@ export global Logic {
     callback install-update();
     callback open-data();
     callback open-site();
+    callback toggle-save-history();
+    callback clear-history();
+    pure callback hist-path([HistPoint], length, length, bool) -> string;
+    pure callback hist-index([HistPoint], float) -> int;
     pure callback chart([float], length, length, bool) -> string;
 }

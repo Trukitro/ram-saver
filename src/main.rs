@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 
+mod clock;
 mod engine;
+mod history;
 mod settings;
 mod store;
 mod tray;

@@ -2,6 +2,14 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.7.0] - 2026-12-20
+
+### Añadido
+- Página «Historial»: uso de RAM de las últimas 24 horas, 7 días y 30 días, con los picos marcados y qué programa los causó.
+- Media, máximo y tiempo por encima del límite de aviso en cada periodo.
+- Quién usó más RAM de media.
+- En Ajustes se puede dejar de guardar el historial; desde la propia página se borra entero.
+
 ## [0.6.0] - 2026-12-20
 
 ### Añadido

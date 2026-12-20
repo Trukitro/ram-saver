@@ -4,7 +4,9 @@
 //! hilo. La interfaz nunca espera a Windows.
 
 use crate::{
-    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, TRAY_HINT_SHOWN},
+    clock,
+    history::{self, DAY, History, Recorder, Sample},
+    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, SAVE_HISTORY, TRAY_HINT_SHOWN},
     store,
     tray::{self, Alarm, Status},
     update::{self, Release},
@@ -61,6 +63,7 @@ enum Pending {
     QuickFix,
     StopService(String),
     Parts,
+    ClearHistory,
 }
 
 #[derive(Default)]
@@ -71,6 +74,10 @@ struct Models {
     parts: Rc<VecModel<PartRow>>,
     kernel: Rc<VecModel<KernelRow>>,
     kernel_tabs: Rc<VecModel<KernelTab>>,
+    hist_peaks: Rc<VecModel<HistTick>>,
+    hist_ticks: Rc<VecModel<HistTick>>,
+    hist_episodes: Rc<VecModel<HistRow>>,
+    hist_apps: Rc<VecModel<HistRow>>,
     startup: Rc<VecModel<StartupRow>>,
     services: Rc<VecModel<ServiceRow>>,
     picks: Rc<VecModel<PickRow>>,
@@ -93,6 +100,8 @@ struct State {
     checked: HashSet<String>,
     kernel: Vec<Section>,
     kernel_read: Option<Instant>,
+    /// Minuto del último dibujo del historial.
+    hist_drawn: u32,
     kernel_loading: bool,
     order: Vec<String>,
     last_sort: Instant,
@@ -130,6 +139,10 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     l.set_members(models.members.clone().into());
     l.set_parts(models.parts.clone().into());
     l.set_kernel_tabs(models.kernel_tabs.clone().into());
+    l.set_hist_peaks(models.hist_peaks.clone().into());
+    l.set_hist_ticks(models.hist_ticks.clone().into());
+    l.set_hist_episodes(models.hist_episodes.clone().into());
+    l.set_hist_apps(models.hist_apps.clone().into());
     l.set_kernel(models.kernel.clone().into());
     l.set_startup(models.startup.clone().into());
     l.set_services(models.services.clone().into());
@@ -156,6 +169,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         checked: HashSet::new(),
         kernel: Vec::new(),
         kernel_read: None,
+        hist_drawn: 0,
         kernel_loading: false,
         order: Vec::new(),
         last_sort: Instant::now(),
@@ -165,6 +179,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     }));
 
     MINIMIZED.store(hidden, Ordering::Relaxed);
+    history::open(SAVE_HISTORY.on());
     tray::start(|event| {
         let _ = slint::invoke_from_event_loop(move || on_tray(event));
     });
@@ -184,6 +199,7 @@ fn show_settings(l: &Logic) {
     l.set_alerts(ALERTS.on());
     l.set_alert_limit(ALERT_LIMIT.get() as i32);
     l.set_close_to_tray(CLOSE_TO_TRAY.on());
+    l.set_save_history(SAVE_HISTORY.on());
     l.set_check_updates(CHECK_UPDATES.on());
     l.set_version(env!("CARGO_PKG_VERSION").into());
 }
@@ -287,6 +303,8 @@ fn sampler(rx: mpsc::Receiver<()>) {
     let mut forced = true;
     let mut alarm = Alarm::default();
     let mut quick = 0;
+    let mut recorder = Recorder::default();
+    let mut apps: Vec<App> = Vec::new();
 
     loop {
         #[cfg(debug_assertions)]
@@ -305,6 +323,7 @@ fn sampler(rx: mpsc::Receiver<()>) {
         }
         if full {
             let snapshot = analyzer.snapshot();
+            apps.clone_from(&snapshot.apps);
             quick = snapshot.quick_wins().map(|a| a.private).sum();
             if warn {
                 let (title, body) = alert_text(&snapshot);
@@ -323,6 +342,7 @@ fn sampler(rx: mpsc::Receiver<()>) {
                 return;
             }
         }
+        recorder.add(clock::now(), now.used_pct(), &apps);
         tray::update(tray_status(&now, quick));
         tick = tick.wrapping_add(1);
         forced = match rx.recv_timeout(TICK) {
@@ -359,6 +379,9 @@ fn apply(u: Update) {
         s.render_startup(l);
         s.render_services();
         s.refresh_kernel(l);
+        if s.hist_drawn != clock::now() {
+            s.render_history(l);
+        }
     });
 }
 
@@ -578,6 +601,82 @@ impl State {
                 });
             });
         });
+    }
+
+    fn render_history(&mut self, l: &Logic) {
+        if l.get_page() != 7 {
+            return;
+        }
+        let now = clock::now();
+        self.hist_drawn = now;
+        let days = [1, 7, 30][l.get_hist_range().clamp(0, 2) as usize];
+        let start = now - days * DAY;
+        let limit = ALERT_LIMIT.get() as f32;
+        l.set_hist_limit(limit / 100.0);
+        sync(&self.models.hist_ticks, time_ticks(start, days));
+        history::with(|h| self.render_samples(l, h, h.since(start), start, days * DAY, limit));
+    }
+
+    fn render_samples(&self, l: &Logic, h: &History, samples: &[Sample], start: u32, length: u32, limit: f32) {
+        let minutes: u32 = samples.iter().map(|s| s.span).sum();
+        let pct = |v: f32| SharedString::from(if minutes == 0 { "—".into() } else { format!("{v:.0} %") });
+        let average = samples.iter().map(|s| s.avg * s.span as f32).sum::<f32>() / minutes.max(1) as f32;
+        let peak = samples.iter().max_by(|a, b| a.peak.total_cmp(&b.peak));
+        let critical: u32 = samples.iter().filter(|s| s.avg >= limit).map(|s| s.span).sum();
+        l.set_hist_avg(pct(average));
+        l.set_hist_peak(pct(peak.map_or(0.0, |s| s.peak)));
+        l.set_hist_peak_when(peak.map_or(String::new(), |s| clock::moment(s.minute)).into());
+        l.set_hist_critical(clock::span(critical).into());
+
+        let size = |mb: u32| human(mb as u64 * MB);
+        let who = |s: &Sample| {
+            let top = s.apps.iter().take(2).map(|&(i, mb)| format!("{} {}", h.app_name(i), size(mb)));
+            top.collect::<Vec<_>>().join(" · ")
+        };
+        // Modelo nuevo cada vez: la línea se dibuja a partir de él y solo así se entera del cambio.
+        let points = hist_points(samples, start, length, |s| s.avg / 100.0, who);
+        l.set_hist_points(ModelRc::new(VecModel::from(points)));
+
+        let row = |i: u16, name: String, sub: String, value: String, ratio: f32| {
+            let app = self.snapshot.app(h.app_key(i));
+            HistRow {
+                key: app.map_or("", |a| a.key.as_str()).into(),
+                name: name.into(),
+                sub: sub.into(),
+                value: value.into(),
+                ratio,
+                icon: app.map(|a| self.icon(&a.path)).unwrap_or_default(),
+            }
+        };
+        let episodes = history::episodes(samples, limit);
+        let peaks = episodes.iter().map(|e| HistTick {
+            x: (e.peak_at - start) as f32 / length as f32,
+            y: e.peak / 100.0,
+            label: SharedString::new(),
+        });
+        sync(&self.models.hist_peaks, peaks.collect());
+        let rows = episodes.iter().rev().take(8).map(|e| {
+            let when = format!("{}, durante {}", clock::moment(e.start), clock::span(e.minutes));
+            let (i, name) = match e.top {
+                Some((i, mb)) => (i, format!("{} ({})", h.app_name(i), size(mb))),
+                None => (u16::MAX, "RAM llena".into()),
+            };
+            row(i, name, when, format!("{:.0} %", e.peak), 0.0)
+        });
+        sync(&self.models.hist_episodes, rows.collect());
+
+        let mut totals: HashMap<u16, u64> = HashMap::new();
+        for s in samples {
+            s.apps.iter().for_each(|&(i, mb)| *totals.entry(i).or_default() += mb as u64 * s.span as u64);
+        }
+        let mut totals: Vec<(u16, u64)> = totals.into_iter().collect();
+        totals.sort_by_key(|t| (Reverse(t.1), t.0));
+        let max = totals.first().map_or(1, |t| t.1);
+        let rows = totals.iter().take(8).map(|&(i, t)| {
+            let mean = human(t / minutes.max(1) as u64 * MB);
+            row(i, h.app_name(i).into(), String::new(), mean, ratio(t, max))
+        });
+        sync(&self.models.hist_apps, rows.collect());
     }
 
     fn render_kernel(&self, l: &Logic) {
@@ -870,6 +969,21 @@ fn trend(bytes: i64) -> String {
 // ── De la pantalla al motor ─────────────────────────────────────────────
 
 fn connect(l: &Logic) {
+    l.on_hist_path(|points, w, h, area| hist_path(&points, w, h, area));
+    l.on_hist_index(|points, x| hist_index(&points, x));
+    l.on_toggle_save_history(|| {
+        with(|_, l| {
+            SAVE_HISTORY.set(!SAVE_HISTORY.on() as u32);
+            history::set_saving(SAVE_HISTORY.on());
+            show_settings(l);
+        });
+    });
+    l.on_clear_history(|| {
+        with(|s, l| {
+            let body = "Se borrará todo lo guardado. No se puede deshacer.";
+            s.ask(l, Pending::ClearHistory, "¿Borrar el historial?".into(), body.into(), "Borrar", true);
+        });
+    });
     l.on_chart(|points, w, h, area| chart(&points, w, h, area));
 
     l.on_view_changed(|| {
@@ -878,6 +992,7 @@ fn connect(l: &Logic) {
             s.render_apps(l, true);
             s.render_kernel(l);
             s.refresh_kernel(l);
+            s.render_history(l);
         });
     });
     l.on_select(|key| {
@@ -1017,6 +1132,10 @@ fn connect(l: &Logic) {
                         Err(message) => Outcome { ok: false, message },
                     });
                 }
+                Some(Pending::ClearHistory) => {
+                    history::clear();
+                    s.render_history(l);
+                }
                 Some(Pending::Parts) => s.close_parts(l),
                 None => {}
             }
@@ -1128,6 +1247,74 @@ fn connect(l: &Logic) {
             let _ = slint::quit_event_loop();
         }
     });
+}
+
+/// Puntos para dibujar, agrupando los que no cabrían en pantalla.
+fn hist_points(
+    samples: &[Sample],
+    start: u32,
+    length: u32,
+    y: impl Fn(&Sample) -> f32,
+    who: impl Fn(&Sample) -> String,
+) -> Vec<HistPoint> {
+    let bucket = (length / 360).max(1);
+    let mut out = Vec::new();
+    let mut last_end: Option<u32> = None;
+    for group in samples.chunk_by(|a, b| a.minute / bucket == b.minute / bucket) {
+        let Some(s) = history::merge(group) else { continue };
+        out.push(HistPoint {
+            x: (s.minute - start) as f32 / length as f32,
+            y: y(&s).clamp(0.0, 1.0),
+            gap: last_end.is_none_or(|e| s.minute > e + bucket.max(10)),
+            when: clock::moment(s.minute).into(),
+            who: who(&s).into(),
+        });
+        last_end = group.last().map(|s| s.minute + s.span);
+    }
+    out
+}
+
+/// Marcas del eje: cada 4 horas, cada día o cada 5 días.
+fn time_ticks(start: u32, days: u32) -> Vec<HistTick> {
+    let (step, label): (u32, fn(u32) -> String) = match days {
+        1 => (4 * 60, clock::hour),
+        7 => (DAY, clock::weekday),
+        _ => (5 * DAY, clock::date),
+    };
+    let align = step.min(DAY);
+    let first = start + (align - clock::minute_of_day(start) % align) % align;
+    let ticks = (0..).map(|i| first + i * step).take_while(|t| *t < start + days * DAY);
+    ticks.map(|t| HistTick { x: (t - start) as f32 / (days * DAY) as f32, y: 0.0, label: label(t).into() }).collect()
+}
+
+fn hist_path(points: &ModelRc<HistPoint>, w: f32, h: f32, area: bool) -> SharedString {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(points.row_count() * 14);
+    let mut last = None;
+    for p in points.iter() {
+        let (x, y) = (w * p.x, h * (1.0 - p.y));
+        if !p.gap {
+            let _ = write!(out, "L{x:.1} {y:.1} ");
+        } else if area {
+            if let Some(end) = last {
+                let _ = write!(out, "L{end:.1} {h:.1} Z ");
+            }
+            let _ = write!(out, "M{x:.1} {h:.1} L{x:.1} {y:.1} ");
+        } else {
+            let _ = write!(out, "M{x:.1} {y:.1} ");
+        }
+        last = Some(x);
+    }
+    if let (true, Some(end)) = (area, last) {
+        let _ = write!(out, "L{end:.1} {h:.1} Z");
+    }
+    out.into()
+}
+
+/// Punto más cercano a la posición del ratón.
+fn hist_index(points: &ModelRc<HistPoint>, x: f32) -> i32 {
+    let distance = |i: &usize| points.row_data(*i).map_or(f32::MAX, |p| (p.x - x).abs());
+    (0..points.row_count()).min_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap_or(0) as i32
 }
 
 /// Comandos SVG de la línea (o el área) del historial, en píxeles.
