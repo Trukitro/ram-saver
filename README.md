@@ -70,3 +70,7 @@ Al cerrar, primero se pide por las buenas. Si el programa deja una ventana abier
 | `assets/logo.svg` | Logo; el `.ico` del ejecutable se genera desde aquí al compilar |
 
 Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md).
+
+## Licencia
+
+[MIT](LICENSE).
