@@ -88,6 +88,30 @@ fn expand(s: &str) -> String {
     if n == 0 { s.to_owned() } else { from_wide(&buf) }
 }
 
+/// Ejecutables que Windows ha reconocido como juegos (los apunta la barra de juego).
+pub fn known_games() -> Vec<String> {
+    const STORE: &str = r"System\GameConfigStore\Children";
+    let Some(key) = open(false, STORE) else { return vec![] };
+    let mut out = Vec::new();
+    for i in 0.. {
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        let r = unsafe {
+            RegEnumKeyExW(key.0, i, name.as_mut_ptr(), &mut len, null(), null_mut(), null_mut(), null_mut())
+        };
+        if r != 0 {
+            break;
+        }
+        let Some(child) = open(false, &format!(r"{STORE}\{}", from_wide(&name))) else { continue };
+        let found = values(&child).into_iter().find(|v| v.0 == "MatchedExeFullPath");
+        out.extend(found.map(|(_, _, data)| {
+            let wide: Vec<u16> = data.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+            from_wide(&wide)
+        }));
+    }
+    out
+}
+
 pub fn list() -> Vec<StartupItem> {
     let mut out = Vec::new();
     for (machine, path, approved_key) in [(false, RUN, "Run"), (true, RUN, "Run"), (true, RUN32, "Run32")] {

@@ -5,10 +5,11 @@
 
 use crate::{
     clock,
+    game,
     journal::{self, Kind, Origin},
     rules::{self, Action},
     history::{self, DAY, History, Recorder, Sample},
-    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, SAVE_HISTORY, TRAY_HINT_SHOWN},
+    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, GAME_MODE, SAVE_HISTORY, TRAY_HINT_SHOWN},
     store,
     tray::{self, Alarm, Status},
     update::{self, Release},
@@ -67,6 +68,7 @@ enum Pending {
     Parts,
     ClearHistory,
     ClearLog,
+    GameList(game::List),
 }
 
 #[derive(Default)]
@@ -113,6 +115,8 @@ struct State {
     order: Vec<String>,
     last_sort: Instant,
     pending: Option<Pending>,
+    /// Nombre del juego en marcha.
+    playing: String,
     update: Option<Release>,
     toast_timer: Timer,
 }
@@ -184,6 +188,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         order: Vec::new(),
         last_sort: Instant::now(),
         pending: None,
+        playing: String::new(),
         update: None,
         toast_timer: Timer::default(),
     }));
@@ -192,6 +197,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     history::open(SAVE_HISTORY.on());
     journal::open();
     rules::open();
+    game::open();
     tray::start(|event| {
         let _ = slint::invoke_from_event_loop(move || on_tray(event));
     });
@@ -211,6 +217,7 @@ fn show_settings(l: &Logic) {
     l.set_alerts(ALERTS.on());
     l.set_alert_limit(ALERT_LIMIT.get() as i32);
     l.set_close_to_tray(CLOSE_TO_TRAY.on());
+    l.set_game_mode(GAME_MODE.on());
     l.set_save_history(SAVE_HISTORY.on());
     l.set_check_updates(CHECK_UPDATES.on());
     l.set_version(env!("CARGO_PKG_VERSION").into());
@@ -317,6 +324,7 @@ fn sampler(rx: mpsc::Receiver<()>) {
     let mut quick = 0;
     let mut recorder = Recorder::default();
     let mut watch = rules::Watch::default();
+    let mut games = game::Watch::default();
     let mut apps: Vec<App> = Vec::new();
 
     loop {
@@ -337,6 +345,11 @@ fn sampler(rx: mpsc::Receiver<()>) {
         if full {
             let snapshot = analyzer.snapshot();
             apps.clone_from(&snapshot.apps);
+            // Para probar con la sesión bloqueada, donde nada puede estar en primer plano.
+            #[cfg(debug_assertions)]
+            if let Ok(exe) = std::env::var("RAMSAVER_FOREGROUND") {
+                apps.iter_mut().for_each(|a| a.foreground = a.exe.eq_ignore_ascii_case(&exe));
+            }
             for (rule, app) in watch.check(&rules::all(), &apps, Instant::now()) {
                 std::thread::spawn(move || apply_rule(rule, app));
             }
@@ -347,6 +360,13 @@ fn sampler(rx: mpsc::Receiver<()>) {
             }
             let startup = (forced || tick.is_multiple_of(5)).then(startup::list);
             let logged = journal::entries().into_iter().map(|e| e.path);
+            if GAME_MODE.on() {
+                match games.check(&apps, Instant::now()) {
+                    Some(game::Change::Started(key)) => game_started(key, apps.clone()),
+                    Some(game::Change::Ended) => game_ended(apps.clone(), true),
+                    None => {}
+                }
+            }
             let logged: Vec<String> = logged.chain(rules::all().into_iter().map(|r| r.path)).collect();
             let paths = snapshot.apps.iter().map(|a| &a.path);
             let paths = paths.chain(startup.iter().flatten().map(|s| &s.exe)).chain(&logged);
@@ -370,6 +390,48 @@ fn sampler(rx: mpsc::Receiver<()>) {
             Err(RecvTimeoutError::Disconnected) => return,
         };
     }
+}
+
+fn game_started(key: String, apps: Vec<App>) {
+    let name = apps.iter().find(|a| a.key == key).map(|a| a.name.clone()).unwrap_or_default();
+    let _ = slint::invoke_from_event_loop(move || {
+        with(|s, l| {
+            s.playing = name;
+            s.render_game(l);
+            let slowed = s.efficient.clone();
+            std::thread::spawn(move || {
+                let slow = game::enter(&key, &apps, &slowed);
+                let _ = slint::invoke_from_event_loop(move || {
+                    with(|s, l| {
+                        s.efficient.extend(slow);
+                        s.render_game(l);
+                    });
+                });
+            });
+        });
+    });
+}
+
+/// `over`: el juego terminó; si no, solo se restaura lo que se había tocado.
+fn game_ended(apps: Vec<App>, over: bool) {
+    std::thread::spawn(move || {
+        let (outcome, freed) = game::leave(&apps);
+        let _ = slint::invoke_from_event_loop(move || {
+            with(|s, l| {
+                s.efficient.retain(|k| !freed.contains(k));
+                if over {
+                    s.playing.clear();
+                }
+                s.render_game(l);
+                if let Some(o) = outcome {
+                    if over {
+                        tray::notify("Fin de la partida".into(), o.message.clone());
+                    }
+                    s.toast(l, &o);
+                }
+            });
+        });
+    });
 }
 
 fn apply_rule(rule: rules::Rule, app: App) {
@@ -422,6 +484,7 @@ fn apply(u: Update) {
         s.render_services();
         s.refresh_kernel(l);
         if l.get_page() == 8 {
+            s.render_game(l);
             s.render_rules();
         }
         if s.hist_drawn != clock::now() || l.get_hist_tab() == 1 {
@@ -801,6 +864,75 @@ impl State {
         let _ = self.refresh.send(());
     }
 
+    fn render_game(&self, l: &Logic) {
+        let names = |list| game::picks(list).into_iter().map(|p| p.name).collect::<Vec<_>>().join(", ");
+        l.set_game_close(names(game::List::Close).into());
+        l.set_game_slow(names(game::List::Slow).into());
+        l.set_game_list(names(game::List::Games).into());
+        let held = game::held();
+        l.set_game_held(held.is_some_and(|n| n > 0));
+        let what = match held {
+            None => "Preparando los programas…".into(),
+            Some(0) => "Nada que cerrar ni frenar.".into(),
+            Some(n) => format!("{} hasta que termines.", plural(n, "programa en pausa", "programas en pausa")),
+        };
+        l.set_game_now(if self.playing.is_empty() { String::new() } else { format!("Jugando a {}. {what}", self.playing) }.into());
+    }
+
+    /// Programas abiertos que se pueden elegir, más los ya elegidos aunque estén cerrados.
+    fn open_game_list(&mut self, l: &Logic, list: game::List) {
+        let chosen = game::picks(list);
+        let is_chosen = |key: &str| chosen.iter().any(|p| p.key == key);
+        let open = self.snapshot.apps.iter().filter(|a| {
+            let useful = !a.hwnds.is_empty() || a.private > 20 * MB && list != game::List::Games;
+            is_chosen(&a.key) || useful && a.safety != Safety::Protected && !a.windows
+        });
+        let mut picks: Vec<PickRow> = open
+            .map(|a| PickRow {
+                key: a.key.as_str().into(),
+                name: a.name.as_str().into(),
+                what: a.what.as_str().into(),
+                mem: human(a.private).into(),
+                checked: is_chosen(&a.key),
+                icon: self.icon(&a.path),
+            })
+            .collect();
+        let closed = chosen.iter().filter(|p| self.snapshot.app(&p.key).is_none());
+        picks.extend(closed.map(|p| PickRow {
+            key: p.key.as_str().into(),
+            name: p.name.as_str().into(),
+            what: "Ahora está cerrado.".into(),
+            mem: SharedString::new(),
+            checked: true,
+            icon: self.icon(&p.path),
+        }));
+        picks.sort_by_key(|p| !p.checked);
+        self.models.picks.set_vec(picks);
+        let (title, body) = match list {
+            game::List::Close => ("Cerrar al jugar", "Si alguno pregunta por guardar, se quedará abierto. Al salir del juego se reabren."),
+            game::List::Slow => ("Frenar al jugar", "Siguen abiertos, pero ceden su RAM y su CPU al juego."),
+            game::List::Games => ("Añadir juegos", "Abre antes el juego para que aparezca en la lista."),
+        };
+        self.ask(l, Pending::GameList(list), title.into(), body.into(), "Guardar", false);
+    }
+
+    fn save_game_list(&mut self, l: &Logic, list: game::List) {
+        let old = game::picks(list);
+        let chosen = self.models.picks.iter().filter(|p| p.checked).map(|p| game::Pick {
+            list,
+            path: match self.snapshot.app(&p.key) {
+                Some(app) => app.path.clone(),
+                None => old.iter().find(|o| p.key == o.key).map(|o| o.path.clone()).unwrap_or_default(),
+            },
+            key: p.key.into(),
+            name: p.name.into(),
+        });
+        if let Err(e) = game::set_picks(list, chosen.collect()) {
+            self.toast(l, &Outcome { ok: false, message: format!("No se pudo guardar: {e}") });
+        }
+        self.render_game(l);
+    }
+
     fn render_rules(&self) {
         let rows = rules::all().into_iter().map(|r| RuleRow {
             what: r.describe().into(),
@@ -985,7 +1117,11 @@ impl State {
     }
 
     fn ask(&mut self, l: &Logic, pending: Pending, title: String, body: String, primary: &str, danger: bool) {
-        let kind = if matches!(pending, Pending::QuickFix) { 2 } else { 1 };
+        let kind = match pending {
+            Pending::QuickFix => 2,
+            Pending::GameList(_) => 3,
+            _ => 1,
+        };
         self.pending = Some(pending);
         l.set_dialog(Dialog { kind, title: title.into(), body: body.into(), primary: primary.into(), danger });
     }
@@ -1111,6 +1247,20 @@ fn connect(l: &Logic) {
             show_settings(l);
         });
     });
+    l.on_toggle_game_mode(|| {
+        with(|s, l| {
+            GAME_MODE.set(!GAME_MODE.on() as u32);
+            show_settings(l);
+            if !GAME_MODE.on() {
+                game_ended(s.snapshot.apps.clone(), true);
+            }
+        });
+    });
+    l.on_pick_game_list(|i| {
+        let list = [game::List::Close, game::List::Slow, game::List::Games][i.clamp(0, 2) as usize];
+        with(|s, l| s.open_game_list(l, list));
+    });
+    l.on_end_game(|| with(|s, _| game_ended(s.snapshot.apps.clone(), false)));
     l.on_edit_rule(|key| {
         with(|s, l| {
             let rule = rules::get(&key).unwrap_or_else(|| rules::Rule {
@@ -1179,6 +1329,7 @@ fn connect(l: &Logic) {
             s.render_history(l);
             s.render_app_chart(l);
             s.render_rules();
+            s.render_game(l);
         });
     });
     l.on_select(|key| {
@@ -1322,6 +1473,7 @@ fn connect(l: &Logic) {
                     history::clear();
                     s.render_history(l);
                 }
+                Some(Pending::GameList(list)) => s.save_game_list(l, list),
                 Some(Pending::ClearLog) => {
                     journal::clear();
                     s.render_history(l);

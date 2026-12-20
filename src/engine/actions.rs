@@ -108,7 +108,7 @@ pub fn close(app: &App, force: bool, origin: Origin) -> Outcome {
 }
 
 /// Lo que hay que ejecutar para volver a abrir un programa.
-fn launcher(app: &App) -> String {
+pub fn launcher(app: &App) -> String {
     // Solos no abren nada útil: sin el archivo con el que se lanzaron no sirven.
     const HOSTS: &[&str] =
         &["python.exe", "pythonw.exe", "java.exe", "javaw.exe", "node.exe", "wscript.exe", "cscript.exe", "mshta.exe"];

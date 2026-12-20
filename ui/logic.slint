@@ -143,6 +143,13 @@ export global Logic {
     in property <int> startup-enabled;
     in property <[ServiceRow]> services;
     in-out property <Dialog> dialog;
+    in property <bool> game-mode;
+    // Juego en marcha y qué se ha cerrado o frenado; vacío si no hay.
+    in property <string> game-now;
+    in property <bool> game-held;
+    in property <string> game-close;
+    in property <string> game-slow;
+    in property <string> game-list;
     // Regla que se está editando; sin clave, el editor está cerrado.
     in-out property <Rule> rule;
     in property <[RuleRow]> rules;
@@ -161,6 +168,10 @@ export global Logic {
     callback close-parts();
     callback toggle-efficiency();
     callback open-location();
+    callback toggle-game-mode();
+    // 0: cerrar al jugar, 1: frenar al jugar, 2: juegos añadidos.
+    callback pick-game-list(int);
+    callback end-game();
     callback edit-rule(string);
     callback save-rule();
     callback delete-rule(string);

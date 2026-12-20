@@ -318,6 +318,31 @@ component OverviewPage inherits ScrollView {
     }
 }
 
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> what;
+    in property <bool> checked;
+    callback toggled;
+    border-radius: 10px;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Label { text: root.title; font-size: 14px; font-weight: 600; }
+                Text { text: root.what; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+            }
+            VerticalLayout { alignment: center; Toggle { label: root.title; checked: root.checked; toggled => { root.toggled(); } } }
+        }
+        @children
+    }
+}
+
 // ── Automático ──────────────────────────────────────────────────────────
 
 component Choice inherits VerticalLayout {
@@ -408,6 +433,22 @@ component RuleLayer inherits Rectangle {
     }
 }
 
+component GameRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> chosen;
+    in property <string> empty;
+    in property <int> list;
+    spacing: 14px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        horizontal-stretch: 1;
+        Label { text: root.title; font-size: 12.5px; font-weight: 600; }
+        Text { text: root.chosen != "" ? root.chosen : root.empty; color: root.chosen != "" ? Theme.muted : Theme.faint; font-size: 12px; wrap: word-wrap; }
+    }
+    VerticalLayout { alignment: center; Btn { text: "Elegir"; accessible-label: root.title; clicked => { Logic.pick-game-list(root.list); } } }
+}
+
 component AutoPage inherits ScrollView {
     content-width: self.visible-width;
     VerticalLayout {
@@ -418,8 +459,31 @@ component AutoPage inherits ScrollView {
             title: "Automático";
             subtitle: "Lo que RAM Saver hace por ti mientras está abierto o en la bandeja.";
         }
+        SettingRow {
+            title: "Modo juego";
+            what: "Al abrir un juego cierra o frena lo que elijas, y al salir lo deja como estaba. No toca lo que suena ni una llamada.";
+            checked: Logic.game-mode;
+            toggled => { Logic.toggle-game-mode(); }
+            if Logic.game-mode: VerticalLayout {
+                spacing: 12px;
+                if Logic.game-now != "": Rectangle {
+                    border-radius: 8px;
+                    background: Theme.raised;
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 14px;
+                        spacing: 12px;
+                        Text { text: Logic.game-now; color: Theme.text; font-size: 12.5px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                        if Logic.game-held: Btn { text: "Restaurar ya"; enabled: Logic.busy == ""; clicked => { Logic.end-game(); } }
+                    }
+                }
+                GameRow { list: 0; title: "Cerrar al jugar"; chosen: Logic.game-close; empty: "Nada elegido. Se vuelven a abrir al salir del juego."; }
+                GameRow { list: 1; title: "Frenar al jugar"; chosen: Logic.game-slow; empty: "Nada elegido. Siguen abiertos, pero ceden su RAM y su CPU."; }
+                GameRow { list: 2; title: "Juegos añadidos a mano"; chosen: Logic.game-list; empty: "Se reconocen solos los de Steam, Epic, GOG, Xbox, EA, Ubisoft y Riot. Añade aquí los que falten."; }
+            }
+        }
         HorizontalLayout {
-            padding-top: 6px;
+            padding-top: 12px;
             Label { text: "Reglas por programa"; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
             Btn { text: "Elegir programa"; clicked => { Logic.page = 1; Logic.view-changed(); } }
         }
@@ -1246,31 +1310,6 @@ component OptimizePage inherits ScrollView {
 
 // ── Ajustes ─────────────────────────────────────────────────────────────
 
-component SettingRow inherits Rectangle {
-    in property <string> title;
-    in property <string> what;
-    in property <bool> checked;
-    callback toggled;
-    border-radius: 10px;
-    background: Theme.panel;
-    VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-        HorizontalLayout {
-            spacing: 16px;
-            VerticalLayout {
-                alignment: center;
-                spacing: 3px;
-                horizontal-stretch: 1;
-                Label { text: root.title; font-size: 14px; font-weight: 600; }
-                Text { text: root.what; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
-            }
-            VerticalLayout { alignment: center; Toggle { label: root.title; checked: root.checked; toggled => { root.toggled(); } } }
-        }
-        @children
-    }
-}
-
 component SettingsPage inherits ScrollView {
     content-width: self.visible-width;
     VerticalLayout {
@@ -1363,7 +1402,7 @@ component DialogLayer inherits Rectangle {
             spacing: 12px;
             Text { text: Logic.dialog.title; color: Theme.text; font-size: 17px; font-weight: 650; wrap: word-wrap; }
             Text { text: Logic.dialog.body; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-            if Logic.dialog.kind == 2: ListView {
+            if Logic.dialog.kind >= 2: ListView {
                 height: min(330px, Logic.picks.length * 50px);
                 for p[i] in Logic.picks: Rectangle {
                     height: 50px;

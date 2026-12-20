@@ -2,6 +2,7 @@
 
 mod clock;
 mod engine;
+mod game;
 mod history;
 mod journal;
 mod rules;

@@ -27,6 +27,7 @@ pub static ALERTS: Setting = Setting::new("Alerts", 1);
 pub static CLOSE_TO_TRAY: Setting = Setting::new("CloseToTray", 1);
 pub static CHECK_UPDATES: Setting = Setting::new("CheckUpdates", 1);
 pub static SAVE_HISTORY: Setting = Setting::new("SaveHistory", 1);
+pub static GAME_MODE: Setting = Setting::new("GameMode", 0);
 /// Ya se explicó que al cerrar la ventana la app sigue en la bandeja.
 pub static TRAY_HINT_SHOWN: Setting = Setting::new("TrayHintShown", 0);
 

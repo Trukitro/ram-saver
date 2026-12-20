@@ -2,6 +2,13 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.11.0] - 2026-12-20
+
+### Añadido
+- Modo juego: al abrir un juego cierra o frena los programas que elijas y al salir los reabre y los deja como estaban. No toca lo que suena ni una llamada.
+- Reconoce solo los juegos de Steam, Epic, GOG, Xbox, EA, Ubisoft y Riot y los que Windows ya conoce; el resto se añade a mano.
+- Si el PC o la app se apagan a mitad de la partida, se restaura todo la próxima vez.
+
 ## [0.10.0] - 2026-12-20
 
 ### Añadido
