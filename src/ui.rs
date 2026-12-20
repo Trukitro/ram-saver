@@ -548,7 +548,8 @@ impl State {
 
     fn picked(&self) -> Vec<App> {
         let keys = self.models.picks.iter().filter(|p| p.checked).map(|p| p.key);
-        keys.filter_map(|k| self.snapshot.app(&k).cloned()).collect()
+        // Con el diálogo abierto puede haber entrado una llamada: esa ya no se cierra.
+        keys.filter_map(|k| self.snapshot.app(&k).filter(|a| a.audio.is_none()).cloned()).collect()
     }
 
     fn render_pick_total(&self, l: &Logic) {

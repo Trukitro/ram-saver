@@ -1,11 +1,13 @@
 //! Agrupa procesos en programas, sigue su evolución y detecta problemas.
 
 use super::{
+    audio::{self, Audio},
     classify::{Facts, Safety, classify, in_windows_dir},
     kb,
     memory::{self, MemoryStatus, ratio},
     process::{Process, ProcessReader},
     services::{self, Service},
+    tabs::is_browser,
 };
 use std::{
     cmp::Reverse,
@@ -18,6 +20,8 @@ pub const MB: u64 = 1024 * 1024;
 pub const GB: u64 = 1024 * MB;
 const HISTORY_STEP: Duration = Duration::from_secs(10);
 const HISTORY_LEN: usize = 60;
+/// Entre dos canciones, o al silenciarse un momento, el programa sigue en uso.
+const AUDIO_HOLD: Duration = Duration::from_secs(30);
 
 /// Procesos auxiliares que pertenecen al programa que los lanzó.
 #[rustfmt::skip]
@@ -62,6 +66,8 @@ pub struct App {
     pub busy: bool,
     /// Lanzó otro programa que sigue abierto (p. ej. Steam con un juego en marcha).
     pub has_guest: bool,
+    /// Está sonando o en una llamada.
+    pub audio: Option<Audio>,
     /// Lo cerramos y algo lo volvió a abrir: no tiene sentido insistir.
     pub reopens: bool,
     pub members: Vec<Member>,
@@ -87,6 +93,7 @@ impl App {
             && !self.busy
             && !self.has_guest
             && !self.reopens
+            && self.audio.is_none()
             && self.idle_secs.is_none_or(|s| s > 60)
             && self.private > 15 * MB
     }
@@ -175,6 +182,7 @@ pub struct Analyzer {
     history: HashMap<String, VecDeque<u64>>,
     last_history: Option<Instant>,
     last_foreground: HashMap<String, Instant>,
+    last_audio: HashMap<String, (Audio, Instant)>,
     cores: f32,
 }
 
@@ -187,6 +195,7 @@ impl Analyzer {
             history: HashMap::new(),
             last_history: None,
             last_foreground: HashMap::new(),
+            last_audio: HashMap::new(),
             cores: std::thread::available_parallelism().map_or(1, |n| n.get()) as f32,
         }
     }
@@ -253,13 +262,14 @@ impl Analyzer {
         }
 
         let me = std::process::id();
+        let sounds = audio::read();
         let mut apps = Vec::with_capacity(groups.len());
         for (key, mut members) in groups {
             members.sort_by_key(|p| Reverse(p.private));
             // El proceso representativo es el dueño, no un auxiliar más pesado.
             let main = members.iter().find(|p| group_key(p) == key).copied().unwrap_or(members[0]);
             let meta = self.reader.meta(&main.path);
-            let verdict = classify(&Facts {
+            let mut verdict = classify(&Facts {
                 exe: &main.name,
                 path: &main.path,
                 company: &meta.company,
@@ -276,12 +286,22 @@ impl Analyzer {
                 None => stem.to_owned(),
             };
             let reopens = members.iter().all(|p| p.windows.is_empty()) && was_reopened(&key, &members);
-            let what = match known {
+            let heard = members.iter().filter_map(|p| sounds.get(&p.pid)).max().copied();
+            let audio = self.hold_audio(&key, heard, now);
+            let mut what = match known {
                 _ if reopens => "Se vuelve a abrir solo al cerrarlo: desactívalo en sus ajustes.".into(),
                 Some(k) => k.what.to_owned(),
                 None if meta.company.is_empty() => "Programa sin editor identificado.".into(),
                 None => format!("Programa de {}.", meta.company.trim_end_matches('.')),
             };
+            if let Some(audio) = audio
+                && verdict.safety != Safety::Protected
+            {
+                // Lo que normalmente es seguro deja de serlo mientras suena o estás hablando.
+                verdict.safety = Safety::Caution;
+                verdict.reason = audio.reason();
+                what = format!("{} {what}", audio.status());
+            }
             let foreground = members.iter().any(|p| p.foreground);
             if foreground {
                 self.last_foreground.insert(key.clone(), now);
@@ -289,6 +309,7 @@ impl Analyzer {
             let cpu: f32 = members.iter().filter_map(|p| cpu.get(&p.pid)).sum();
             apps.push(App {
                 reopens,
+                audio,
                 name,
                 what,
                 exe: main.name.clone(),
@@ -320,6 +341,22 @@ impl Analyzer {
             });
         }
         apps
+    }
+
+    fn hold_audio(&mut self, key: &str, heard: Option<Audio>, now: Instant) -> Option<Audio> {
+        let recent = self.last_audio.get(key).filter(|(_, t)| now.duration_since(*t) < AUDIO_HOLD).copied();
+        match (heard, recent) {
+            (Some(h), Some((r, _))) if r > h => Some(r),
+            (Some(h), _) => {
+                self.last_audio.insert(key.to_owned(), (h, now));
+                Some(h)
+            }
+            (None, Some((r, _))) => Some(r),
+            (None, None) => {
+                self.last_audio.remove(key);
+                None
+            }
+        }
     }
 
     /// Guarda el historial y marca crecimientos sospechosos.
@@ -492,6 +529,8 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
             && a.leak.is_none()
             && !a.hung
             && !a.impostor
+            // En plena llamada o con música no es momento de proponer nada, salvo pestañas.
+            && (a.audio.is_none() || is_browser(&a.exe))
             && a.private > (m.total / 12).max(700 * MB)
     };
     for a in apps.iter().filter(heavy).take(3) {
@@ -553,6 +592,19 @@ mod tests {
         assert!(detect_leak(&series(|i| 200 + i.min(8) * 100)).is_none());
         // Dientes de sierra: el programa sí libera memoria.
         assert!(detect_leak(&series(|i| 300 + i * 10 + (i % 2) * 200)).is_none());
+    }
+
+    #[test]
+    fn audio_survives_short_silences() {
+        let (mut a, t) = (Analyzer::new(), Instant::now());
+        let at = |s| t + Duration::from_secs(s);
+        assert_eq!(a.hold_audio("x", None, t), None);
+        assert_eq!(a.hold_audio("x", Some(Audio::Mic), t), Some(Audio::Mic));
+        assert_eq!(a.hold_audio("x", Some(Audio::Open), at(10)), Some(Audio::Mic));
+        assert_eq!(a.hold_audio("x", None, at(20)), Some(Audio::Mic));
+        // Tras la espera manda lo que se ve ahora.
+        assert_eq!(a.hold_audio("x", Some(Audio::Open), at(40)), Some(Audio::Open));
+        assert_eq!(a.hold_audio("x", None, at(80)), None);
     }
 
     #[test]

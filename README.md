@@ -7,6 +7,7 @@ Muestra qué consume la RAM de tu PC con Windows, qué puedes cerrar sin riesgo 
 - **Resumen:** RAM en uso por tus programas, Windows, núcleo, caché y libre, con sugerencias concretas.
 - **Tus programas / Windows:** cada programa agrupa sus procesos y se clasifica como *Seguro*, *Revisar* o *Protegido*, con el motivo.
 - **Navegadores:** en Chrome, Edge, Brave, Vivaldi y Opera ves las pestañas con la memoria que declara el navegador, y las extensiones; marcas cuáles cerrar y dejas el resto.
+- **Llamadas y música:** si un programa usa el micrófono o está sonando, pasa a «Revisar», no se sugiere cerrarlo y se pide confirmación. Solo se consulta el mezclador de Windows; no se escucha ni se graba nada.
 - **Arranque:** activa o desactiva lo que se abre al encender el PC. No borra nada.
 - **Optimizar:** libera memoria sin cerrar programas, en tres niveles, y detiene servicios opcionales hasta el próximo reinicio.
 - **Avisos:** programas bloqueados, programas que se reabren solos, posibles fugas de memoria y procesos que imitan a los de Windows.

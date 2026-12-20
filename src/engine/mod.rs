@@ -3,6 +3,7 @@
 
 pub mod actions;
 pub mod analyze;
+pub mod audio;
 pub mod classify;
 pub mod icons;
 pub mod kb;

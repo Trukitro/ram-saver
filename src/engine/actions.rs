@@ -246,7 +246,7 @@ pub fn optimize(level: Level, apps: &[App]) -> Outcome {
     let before = memory::read();
     let background = apps
         .iter()
-        .filter(|a| !a.windows && a.safety != Safety::Protected && !a.foreground && !a.busy);
+        .filter(|a| !a.windows && a.safety != Safety::Protected && !a.foreground && !a.busy && a.audio.is_none());
     for app in background {
         trim(&app.targets());
     }
@@ -326,6 +326,8 @@ mod tests {
         let snap = Analyzer::new().snapshot();
         let mut app = snap.apps.into_iter().find(|a| a.members.iter().any(|m| m.target.pid == child.id())).unwrap();
         app.members.retain(|m| m.target.pid == child.id());
+        // Otro test puede lanzar ping a la vez: no es que este se haya reabierto.
+        app.path.clear();
         (child, app)
     }
 

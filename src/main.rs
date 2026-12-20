@@ -56,6 +56,9 @@ fn report() {
     for a in s.apps.iter().take(40) {
         let origin = if a.windows { "Windows" } else { "" };
         println!("{:>8}  {:<10} {origin:<8} {}", human(a.private), format!("{:?}", a.safety), a.name);
+        if let Some(audio) = a.audio {
+            println!("{:>30}{}", "", audio.status());
+        }
     }
     println!();
     for i in &s.issues {
