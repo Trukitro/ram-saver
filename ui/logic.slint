@@ -14,6 +14,11 @@ export struct AppRow {
     icon: image,
 }
 
+// Fila de «Núcleo y compartida». Con `header`, es un título de sección; con `key`, lleva a un programa.
+export struct KernelRow { header: string, key: string, name: string, sub: string, mem: string, ratio: float, icon: image }
+
+export struct KernelTab { name: string, mem: string }
+
 export struct IssueRow {
     severity: int,
     title: string,
@@ -85,6 +90,9 @@ export global Logic {
     in property <int> count-safe;
     in property <int> count-review;
     in property <int> count-protected;
+    in property <[KernelRow]> kernel;
+    in property <[KernelTab]> kernel-tabs;
+    in property <string> kernel-total;
     in property <Detail> detail;
     in property <[MemberRow]> members;
     in property <[PartRow]> parts;
@@ -101,6 +109,7 @@ export global Logic {
 
     callback view-changed();
     callback select(string);
+    callback open-app(string);
     callback close-app(string);
     callback force-app(string);
     callback end-member(int);

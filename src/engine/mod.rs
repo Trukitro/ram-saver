@@ -7,6 +7,7 @@ pub mod audio;
 pub mod classify;
 pub mod icons;
 pub mod kb;
+pub mod kernel;
 pub mod memory;
 pub mod process;
 pub mod services;

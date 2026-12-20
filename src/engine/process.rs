@@ -298,7 +298,7 @@ fn role_of(command: &str) -> &'static str {
     }
 }
 
-fn file_meta(path: &str) -> FileMeta {
+pub fn file_meta(path: &str) -> FileMeta {
     let w = wide(path);
     unsafe {
         let size = GetFileVersionInfoSizeW(w.as_ptr(), null_mut());

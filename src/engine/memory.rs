@@ -21,6 +21,8 @@ pub struct MemoryStatus {
     pub commit_limit: u64,
     /// Memoria del kernel que no puede paginarse: si crece mucho suele ser un driver.
     pub nonpaged: u64,
+    /// Datos que faltan por escribir en disco (0 si Windows no lo dice).
+    pub modified: u64,
 }
 
 impl MemoryStatus {
@@ -82,6 +84,7 @@ pub fn read() -> MemoryStatus {
             cached: cached.min(ms.ullAvailPhys),
             commit: pi.CommitTotal as u64 * page,
             commit_limit: pi.CommitLimit as u64 * page,
+            modified: if status >= 0 { (list.modified + list.modified_no_write) as u64 * page } else { 0 },
             nonpaged: pi.KernelNonpaged as u64 * page,
         }
     }

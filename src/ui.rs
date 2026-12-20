@@ -8,6 +8,7 @@ use crate::engine::{
     analyze::{Analyzer, App, Fix, MB, Severity, Snapshot, human},
     classify::Safety,
     icons, kb,
+    kernel::{self, Section},
     memory::{self, ratio},
     services,
     startup::{self, StartupItem},
@@ -34,6 +35,8 @@ const TICK: Duration = Duration::from_secs(2);
 const HISTORY: usize = 150;
 /// Leer las pestañas pregunta al navegador: solo con su ficha abierta y sin prisa.
 const TABS_EVERY: Duration = Duration::from_secs(10);
+/// El desglose del núcleo recorre la memoria de todos los procesos: solo con su página abierta.
+const KERNEL_EVERY: Duration = Duration::from_secs(30);
 const RESORT_EVERY: Duration = Duration::from_secs(8);
 static MINIMIZED: AtomicBool = AtomicBool::new(false);
 
@@ -60,6 +63,8 @@ struct Models {
     issues: Rc<VecModel<IssueRow>>,
     members: Rc<VecModel<MemberRow>>,
     parts: Rc<VecModel<PartRow>>,
+    kernel: Rc<VecModel<KernelRow>>,
+    kernel_tabs: Rc<VecModel<KernelTab>>,
     startup: Rc<VecModel<StartupRow>>,
     services: Rc<VecModel<ServiceRow>>,
     picks: Rc<VecModel<PickRow>>,
@@ -80,6 +85,9 @@ struct State {
     tabs_read: Option<Instant>,
     tabs_loading: bool,
     checked: HashSet<String>,
+    kernel: Vec<Section>,
+    kernel_read: Option<Instant>,
+    kernel_loading: bool,
     order: Vec<String>,
     last_sort: Instant,
     pending: Option<Pending>,
@@ -113,6 +121,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     l.set_issues(models.issues.clone().into());
     l.set_members(models.members.clone().into());
     l.set_parts(models.parts.clone().into());
+    l.set_kernel_tabs(models.kernel_tabs.clone().into());
+    l.set_kernel(models.kernel.clone().into());
     l.set_startup(models.startup.clone().into());
     l.set_services(models.services.clone().into());
     l.set_picks(models.picks.clone().into());
@@ -133,6 +143,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
         tabs_read: None,
         tabs_loading: false,
         checked: HashSet::new(),
+        kernel: Vec::new(),
+        kernel_read: None,
+        kernel_loading: false,
         order: Vec::new(),
         last_sort: Instant::now(),
         pending: None,
@@ -210,6 +223,7 @@ fn apply(u: Update) {
         s.render_detail(l);
         s.render_startup(l);
         s.render_services();
+        s.refresh_kernel(l);
     });
 }
 
@@ -273,7 +287,7 @@ impl State {
                 human(m.commit_limit)
             )
             .into(),
-            kernel: "Drivers, gráficos y archivos en uso".into(),
+            kernel: "Drivers, gráficos y archivos. Ver desglose".into(),
         });
         let me = std::process::id();
         let own = s.apps.iter().flat_map(|a| &a.members).find(|m| m.target.pid == me);
@@ -407,6 +421,53 @@ impl State {
             self.refresh_tabs(false);
             self.render_parts(l);
         }
+    }
+
+    fn refresh_kernel(&mut self, l: &Logic) {
+        let fresh = self.kernel_read.is_some_and(|t| t.elapsed() < KERNEL_EVERY);
+        let hidden = l.get_page() != 5 || MINIMIZED.load(Ordering::Relaxed);
+        if hidden || fresh || self.kernel_loading || self.snapshot.apps.is_empty() {
+            return;
+        }
+        self.kernel_loading = true;
+        let (apps, total) = (self.snapshot.apps.clone(), self.snapshot.shared_bytes);
+        std::thread::spawn(move || {
+            let sections = kernel::read(&apps, total);
+            let _ = slint::invoke_from_event_loop(move || {
+                with(|s, l| {
+                    s.kernel_loading = false;
+                    s.kernel_read = Some(Instant::now());
+                    l.set_kernel_total(human(total).into());
+                    s.kernel = sections;
+                    s.render_kernel(l);
+                });
+            });
+        });
+    }
+
+    fn render_kernel(&self, l: &Logic) {
+        if l.get_page() != 5 {
+            return;
+        }
+        let tabs = self.kernel.iter().map(|s| KernelTab { name: s.tab.into(), mem: human(s.total()).into() });
+        sync(&self.models.kernel_tabs, tabs.collect());
+
+        let filter = l.get_filter() as usize;
+        let mut rows = Vec::new();
+        for s in self.kernel.iter().enumerate().filter(|(i, _)| filter == 0 || filter == i + 1).map(|(_, s)| s) {
+            let max = s.items.iter().map(|i| i.bytes).max().unwrap_or(1);
+            rows.push(KernelRow { header: s.title.into(), mem: human(s.total()).into(), ..Default::default() });
+            rows.extend(s.items.iter().map(|i| KernelRow {
+                header: SharedString::new(),
+                key: i.app_key.as_str().into(),
+                name: i.name.as_str().into(),
+                sub: i.what.as_str().into(),
+                mem: human(i.bytes).into(),
+                ratio: ratio(i.bytes, max),
+                icon: self.snapshot.app(&i.app_key).map(|a| self.icon(&a.path)).unwrap_or_default(),
+            }));
+        }
+        sync(&self.models.kernel, rows);
     }
 
     /// Cambia de ficha, olvidando lo que se eligió en la anterior.
@@ -675,6 +736,8 @@ fn connect(l: &Logic) {
         with(|s, l| {
             l.set_hover_key(SharedString::new());
             s.render_apps(l, true);
+            s.render_kernel(l);
+            s.refresh_kernel(l);
         });
     });
     l.on_select(|key| {
@@ -682,6 +745,7 @@ fn connect(l: &Logic) {
             s.select(l, &key);
         });
     });
+    l.on_open_app(|key| with(|s, l| s.review(l, &key)));
     l.on_close_app(|key| with(|s, l| s.close(l, &key, false)));
     l.on_force_app(|key| with(|s, l| s.close(l, &key, true)));
     l.on_end_member(|pid| {
