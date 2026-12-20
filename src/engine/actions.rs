@@ -299,6 +299,11 @@ fn shell(verb: &str, file: &str, params: &str) -> bool {
     r as usize > 32
 }
 
+/// Abre una carpeta o una dirección propia de la app.
+pub fn open_folder(target: &str) {
+    shell("open", target, "");
+}
+
 /// Muestra el ejecutable seleccionado en el Explorador.
 pub fn open_location(path: &str) {
     // Una ruta de Windows no puede contener comillas; si las trae, no es de fiar.

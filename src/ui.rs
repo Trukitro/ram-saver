@@ -4,8 +4,10 @@
 //! hilo. La interfaz nunca espera a Windows.
 
 use crate::{
-    settings::{ALERT_LIMIT, ALERTS, CLOSE_TO_TRAY, TRAY_HINT_SHOWN},
+    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, TRAY_HINT_SHOWN},
+    store,
     tray::{self, Alarm, Status},
+    update::{self, Release},
 };
 use crate::engine::{
     actions::{self, Level, Outcome},
@@ -95,6 +97,7 @@ struct State {
     order: Vec<String>,
     last_sort: Instant,
     pending: Option<Pending>,
+    update: Option<Release>,
     toast_timer: Timer,
 }
 
@@ -157,6 +160,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         order: Vec::new(),
         last_sort: Instant::now(),
         pending: None,
+        update: None,
         toast_timer: Timer::default(),
     }));
 
@@ -165,6 +169,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         let _ = slint::invoke_from_event_loop(move || on_tray(event));
     });
     std::thread::spawn(move || sampler(rx));
+    std::thread::spawn(update_watch);
     if !hidden {
         ui.show()?;
     }
@@ -179,6 +184,21 @@ fn show_settings(l: &Logic) {
     l.set_alerts(ALERTS.on());
     l.set_alert_limit(ALERT_LIMIT.get() as i32);
     l.set_close_to_tray(CLOSE_TO_TRAY.on());
+    l.set_check_updates(CHECK_UPDATES.on());
+    l.set_version(env!("CARGO_PKG_VERSION").into());
+}
+
+/// Busca versiones nuevas al poco de abrir y después una vez al día.
+fn update_watch() {
+    std::thread::sleep(Duration::from_secs(20));
+    loop {
+        if CHECK_UPDATES.on() {
+            // Sin conexión no se molesta: se volverá a intentar mañana.
+            let found = update::check().ok().flatten();
+            let _ = slint::invoke_from_event_loop(move || with(|s, l| s.offer_update(l, found)));
+        }
+        std::thread::sleep(Duration::from_secs(24 * 3600));
+    }
 }
 
 fn close_requested() -> CloseRequestResponse {
@@ -269,6 +289,10 @@ fn sampler(rx: mpsc::Receiver<()>) {
     let mut quick = 0;
 
     loop {
+        #[cfg(debug_assertions)]
+        if std::env::var("RAMSAVER_CRASH_AT").is_ok_and(|s| Some(tick) == s.parse().ok()) {
+            panic!("fallo de prueba");
+        }
         let now = memory::read();
         let warn = ALERTS.on() && alarm.check(now.used_pct(), ALERT_LIMIT.get() as f32, Instant::now());
         // Minimizada apenas trabaja: solo apunta el uso total y analiza cada 10 s.
@@ -735,6 +759,11 @@ impl State {
         l.set_dialog(Dialog { kind, title: title.into(), body: body.into(), primary: primary.into(), danger });
     }
 
+    fn offer_update(&mut self, l: &Logic, found: Option<Release>) {
+        l.set_update(found.as_ref().map(|r| r.version.as_str()).unwrap_or_default().into());
+        self.update = found;
+    }
+
     fn toast(&self, l: &Logic, o: &Outcome) {
         l.set_toast_ok(o.ok);
         l.set_toast(o.message.as_str().into());
@@ -1049,6 +1078,51 @@ fn connect(l: &Logic) {
             tray::notify(title, body);
         });
     });
+    l.on_toggle_check_updates(|| {
+        with(|_, l| {
+            CHECK_UPDATES.set(!CHECK_UPDATES.on() as u32);
+            show_settings(l);
+        });
+    });
+    l.on_check_update(|| {
+        with(|s, l| {
+            if !l.get_busy().is_empty() {
+                return;
+            }
+            l.set_busy("Preguntando a GitHub…".into());
+            std::thread::spawn(|| {
+                let found = update::check();
+                let _ = slint::invoke_from_event_loop(move || {
+                    with(|s, l| {
+                        l.set_busy(SharedString::new());
+                        let outcome = match &found {
+                            Ok(Some(r)) => Outcome { ok: true, message: format!("Hay una versión nueva: {}.", r.version) },
+                            Ok(None) => Outcome { ok: true, message: "Ya tienes la última versión.".into() },
+                            Err(e) => Outcome { ok: false, message: e.clone() },
+                        };
+                        s.toast(l, &outcome);
+                        if let Ok(found) = found {
+                            s.offer_update(l, found);
+                        }
+                    });
+                });
+            });
+            let _ = s;
+        });
+    });
+    l.on_install_update(|| {
+        with(|s, l| {
+            let Some(release) = s.update.clone() else { return };
+            s.run(l, format!("Descargando la versión {}…", release.version), move || {
+                match update::download(&release).and_then(|setup| update::install(&setup)) {
+                    Ok(()) => Outcome { ok: true, message: "Instalando. RAM Saver se abrirá de nuevo solo.".into() },
+                    Err(message) => Outcome { ok: false, message },
+                }
+            });
+        });
+    });
+    l.on_open_data(|| actions::open_folder(&store::dir().to_string_lossy()));
+    l.on_open_site(|| actions::open_folder("https://github.com/Trukitro/ram-saver"));
     l.on_relaunch_admin(|| {
         if actions::relaunch_as_admin() {
             let _ = slint::quit_event_loop();

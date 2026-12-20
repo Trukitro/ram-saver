@@ -82,6 +82,10 @@ export global Logic {
     in property <int> alert-limit;
     in property <bool> close-to-tray;
     in property <bool> autostart;
+    in property <bool> check-updates;
+    in property <string> version;
+    // Versión nueva disponible; vacío si no hay.
+    in property <string> update;
     in property <string> busy;
     in property <string> self-mem;
 
@@ -134,5 +138,10 @@ export global Logic {
     callback toggle-close-to-tray();
     callback toggle-autostart();
     callback test-alert();
+    callback toggle-check-updates();
+    callback check-update();
+    callback install-update();
+    callback open-data();
+    callback open-site();
     pure callback chart([float], length, length, bool) -> string;
 }

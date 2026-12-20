@@ -57,6 +57,12 @@ component Sidebar inherits Rectangle {
         NavItem { page: 4; text: "Optimizar"; icon: @image-url("icons/optimize.svg"); }
         NavItem { page: 6; text: "Ajustes"; icon: @image-url("icons/settings.svg"); }
         Rectangle { vertical-stretch: 1; }
+        if Logic.update != "": VerticalLayout {
+            spacing: 9px;
+            padding: 6px;
+            Label { text: "Hay una versión nueva."; color: Theme.faint; font-size: 11.5px; }
+            Btn { primary: true; text: "Actualizar a " + Logic.update; enabled: Logic.busy == ""; clicked => { Logic.install-update(); } }
+        }
         if !Logic.admin: VerticalLayout {
             spacing: 9px;
             padding: 6px;
@@ -866,6 +872,21 @@ component SettingsPage inherits ScrollView {
             what: "Arranca en la bandeja, sin mostrar la ventana.";
             checked: Logic.autostart;
             toggled => { Logic.toggle-autostart(); }
+        }
+        SettingRow {
+            title: "Buscar actualizaciones";
+            what: "Pregunta a GitHub una vez al día si hay versión nueva. No envía datos de tu PC y no instala nada sin que lo pidas.";
+            checked: Logic.check-updates;
+            toggled => { Logic.toggle-check-updates(); }
+        }
+        HorizontalLayout {
+            padding: 4px;
+            padding-top: 10px;
+            spacing: 8px;
+            Label { text: "RAM Saver " + Logic.version + " · Hecho con Slint"; color: Theme.faint; font-size: 12px; horizontal-stretch: 1; }
+            Btn { text: "Buscar ahora"; enabled: Logic.busy == ""; clicked => { Logic.check-update(); } }
+            Btn { text: "Carpeta de datos"; clicked => { Logic.open-data(); } }
+            Btn { text: "Página del proyecto"; clicked => { Logic.open-site(); } }
         }
     }
 }

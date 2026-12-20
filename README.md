@@ -16,6 +16,16 @@ Muestra qué consume la RAM de tu PC con Windows, qué puedes cerrar sin riesgo 
 
 Está hecha en Rust con [Slint](https://slint.dev) y dibuja sin GPU ni navegador: la propia app ocupa unos 15 MB de RAM privada.
 
+## Instalar
+
+Descarga `RAM-Saver-Setup.exe` de la [última versión](https://github.com/Trukitro/ram-saver/releases/latest). Se instala solo para tu usuario y no pide administrador. Si prefieres no instalar nada, `ram-saver.exe` funciona tal cual.
+
+Los archivos no están firmados con un certificado, así que Windows puede mostrar «Windows protegió su PC». Puedes comprobar la huella SHA-256 que aparece junto a cada archivo en la página de la versión.
+
+## Privacidad
+
+Todo se queda en tu PC. La única conexión a Internet es preguntar a GitHub, una vez al día, si hay una versión nueva; se desactiva en Ajustes.
+
 ## Requisitos
 
 - Windows 10 u 11 de 64 bits
@@ -26,6 +36,7 @@ Está hecha en Rust con [Slint](https://slint.dev) y dibuja sin GPU ni navegador
 ```powershell
 cargo run --release            # abre la app
 cargo test                     # pruebas
+.\build-release.ps1            # ejecutable e instalador en .\dist (necesita Inno Setup 6)
 .\target\release\ram-saver.exe --report | more   # el análisis en texto
 ```
 
@@ -46,4 +57,7 @@ Al cerrar, primero se pide por las buenas. Si el programa deja una ventana abier
 | `src/engine/` | Lectura del sistema, clasificación, análisis y acciones |
 | `src/ui.rs` | Puente entre el motor y la interfaz |
 | `ui/` | Interfaz en Slint e iconos SVG |
+| `installer/` | Instalador (Inno Setup) |
 | `assets/logo.svg` | Logo; el `.ico` del ejecutable se genera desde aquí al compilar |
+
+Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md).

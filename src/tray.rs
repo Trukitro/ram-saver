@@ -3,7 +3,7 @@
 //! Vive en su propio hilo con una ventana oculta, que también recibe la señal de
 //! «ya estoy abierto» cuando se lanza el programa por segunda vez.
 
-use crate::engine::win::wide;
+use crate::engine::win::{Handle, wide};
 use std::{
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
@@ -14,14 +14,18 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
-    System::LibraryLoader::GetModuleHandleW,
+    Foundation::{HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM},
+    System::{
+        LibraryLoader::GetModuleHandleW,
+        Threading::{PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject},
+    },
     UI::{Shell::*, WindowsAndMessaging::*},
 };
 
 const CLASS: &str = "RamSaverTray";
 const WM_ICON: u32 = WM_APP + 1;
 const WM_OPEN: u32 = WM_APP + 2;
+const WM_QUIT_APP: u32 = WM_APP + 5;
 const WM_REFRESH: u32 = WM_APP + 3;
 const WM_NOTICE: u32 = WM_APP + 4;
 /// Elegir el icono con el teclado; windows-sys no la define.
@@ -64,6 +68,14 @@ pub fn stop() {
     }
 }
 
+/// Quita el icono directamente, sin pasar por su hilo: para cuando la app se está cayendo.
+pub fn remove_icon() {
+    let hwnd = WINDOW.load(Ordering::Acquire);
+    if hwnd != 0 {
+        unsafe { Shell_NotifyIconW(NIM_DELETE, &data(hwnd as HWND)) };
+    }
+}
+
 pub fn is_active() -> bool {
     WINDOW.load(Ordering::Acquire) != 0
 }
@@ -89,6 +101,26 @@ pub fn open_running() {
         if !hwnd.is_null() {
             AllowSetForegroundWindow(ASFW_ANY);
             PostMessageW(hwnd, WM_OPEN, 0, 0);
+        }
+    }
+}
+
+/// Pide a la copia abierta que salga y espera a que termine (lo usa el instalador).
+pub fn quit_running() {
+    unsafe {
+        let hwnd = FindWindowW(wide(CLASS).as_ptr(), null());
+        if hwnd.is_null() {
+            return;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let process = Handle::process(pid, PROCESS_SYNCHRONIZE | PROCESS_TERMINATE);
+        PostMessageW(hwnd, WM_QUIT_APP, 0, 0);
+        if let Some(p) = process
+            && WaitForSingleObject(p.0, 5000) != WAIT_OBJECT_0
+        {
+            TerminateProcess(p.0, 0);
+            WaitForSingleObject(p.0, 2000);
         }
     }
 }
@@ -122,7 +154,7 @@ unsafe fn run() {
         let created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
         TASKBAR_CREATED.store(created, Ordering::Relaxed);
         // Como administrador, Windows bloquearía los mensajes del Explorador.
-        for message in [created, WM_ICON, WM_OPEN] {
+        for message in [created, WM_ICON, WM_OPEN, WM_QUIT_APP] {
             ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, null_mut());
         }
         WINDOW.store(hwnd as isize, Ordering::Release);
@@ -147,6 +179,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
                 _ => {}
             },
             WM_OPEN => emit(Event::Open),
+            WM_QUIT_APP => emit(Event::Quit),
             WM_REFRESH => show(hwnd, NIM_MODIFY),
             WM_NOTICE => notice(hwnd),
             WM_DESTROY => {

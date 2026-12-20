@@ -1,0 +1,43 @@
+# Cambios
+
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
+
+## [0.6.0] - 2026-12-20
+
+### Añadido
+- Instalador para el usuario actual, sin administrador, con desinstalación limpia.
+- Actualizaciones desde GitHub: avisa si hay versión nueva y la instala con un clic, tras comprobar su huella SHA-256. Se puede desactivar.
+- Si la app falla, lo anota en un registro y se vuelve a abrir sola en la bandeja.
+- Opción `--quit` para cerrar la copia abierta.
+
+### Corregido
+- El ejecutable ya no contiene rutas del equipo donde se compila.
+
+## [0.5.0] - 2026-12-20
+
+### Añadido
+- Icono en la bandeja con el uso de RAM, menú rápido y aviso al superar un límite.
+- Página de Ajustes y opción de abrir con Windows.
+
+### Cambiado
+- Al cerrar la ventana, la app sigue en la bandeja.
+
+## [0.4.0] - 2026-12-20
+
+### Añadido
+- Página «Núcleo y compartida»: archivos y librerías por programa, drivers, gráficos y partes internas de Windows.
+
+## [0.3.0] - 2026-12-19
+
+### Añadido
+- Detecta programas en llamada o con sonido y deja de sugerir cerrarlos.
+
+## [0.2.0] - 2026-12-19
+
+### Añadido
+- Elegir qué pestañas y extensiones del navegador cerrar.
+- Aviso cuando un programa se vuelve a abrir solo.
+
+## [0.1.0] - 2026-12-19
+
+Primera versión: resumen, programas, Windows, arranque y optimización de memoria.

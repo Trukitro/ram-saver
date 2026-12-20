@@ -2,8 +2,10 @@
 
 mod engine;
 mod settings;
+mod store;
 mod tray;
 mod ui;
+mod update;
 
 use engine::win::wide;
 use windows_sys::Win32::{
@@ -17,6 +19,11 @@ fn main() -> Result<(), slint::PlatformError> {
         report();
         return Ok(());
     }
+    if has("--quit") {
+        tray::quit_running();
+        return Ok(());
+    }
+    store::guard_against_crashes();
     // Una sola ventana; al reabrir como administrador la anterior se está cerrando.
     if already_running() && !has("--relaunch") {
         if !has(engine::startup::TRAY_FLAG) {
