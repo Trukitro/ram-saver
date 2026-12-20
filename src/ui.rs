@@ -6,6 +6,7 @@
 use crate::{
     clock,
     journal::{self, Kind, Origin},
+    rules::{self, Action},
     history::{self, DAY, History, Recorder, Sample},
     settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, SAVE_HISTORY, TRAY_HINT_SHOWN},
     store,
@@ -78,6 +79,7 @@ struct Models {
     kernel_tabs: Rc<VecModel<KernelTab>>,
     hist_peaks: Rc<VecModel<HistTick>>,
     log: Rc<VecModel<LogRow>>,
+    rules: Rc<VecModel<RuleRow>>,
     hist_ticks: Rc<VecModel<HistTick>>,
     hist_episodes: Rc<VecModel<HistRow>>,
     hist_apps: Rc<VecModel<HistRow>>,
@@ -144,6 +146,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     l.set_members(models.members.clone().into());
     l.set_parts(models.parts.clone().into());
     l.set_kernel_tabs(models.kernel_tabs.clone().into());
+    l.set_rules(models.rules.clone().into());
     l.set_log(models.log.clone().into());
     l.set_hist_peaks(models.hist_peaks.clone().into());
     l.set_hist_ticks(models.hist_ticks.clone().into());
@@ -188,6 +191,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     MINIMIZED.store(hidden, Ordering::Relaxed);
     history::open(SAVE_HISTORY.on());
     journal::open();
+    rules::open();
     tray::start(|event| {
         let _ = slint::invoke_from_event_loop(move || on_tray(event));
     });
@@ -312,6 +316,7 @@ fn sampler(rx: mpsc::Receiver<()>) {
     let mut alarm = Alarm::default();
     let mut quick = 0;
     let mut recorder = Recorder::default();
+    let mut watch = rules::Watch::default();
     let mut apps: Vec<App> = Vec::new();
 
     loop {
@@ -332,13 +337,17 @@ fn sampler(rx: mpsc::Receiver<()>) {
         if full {
             let snapshot = analyzer.snapshot();
             apps.clone_from(&snapshot.apps);
+            for (rule, app) in watch.check(&rules::all(), &apps, Instant::now()) {
+                std::thread::spawn(move || apply_rule(rule, app));
+            }
             quick = snapshot.quick_wins().map(|a| a.private).sum();
             if warn {
                 let (title, body) = alert_text(&snapshot);
                 tray::notify(title, body);
             }
             let startup = (forced || tick.is_multiple_of(5)).then(startup::list);
-            let logged: Vec<String> = journal::entries().into_iter().map(|e| e.path).collect();
+            let logged = journal::entries().into_iter().map(|e| e.path);
+            let logged: Vec<String> = logged.chain(rules::all().into_iter().map(|r| r.path)).collect();
             let paths = snapshot.apps.iter().map(|a| &a.path);
             let paths = paths.chain(startup.iter().flatten().map(|s| &s.exe)).chain(&logged);
             let mut icons = Vec::new();
@@ -360,6 +369,29 @@ fn sampler(rx: mpsc::Receiver<()>) {
             Err(RecvTimeoutError::Timeout) => false,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+    }
+}
+
+fn apply_rule(rule: rules::Rule, app: App) {
+    match rule.action {
+        Action::None => {}
+        Action::Warn => {
+            let idle = app.idle_secs.filter(|s| *s >= 60).map(|s| format!(" Sin usar desde hace {} min.", s / 60));
+            let body = format!("Regla: {}.{}", rule.describe().to_lowercase(), idle.unwrap_or_default());
+            tray::notify(format!("{} usa {}", app.name, human(app.private)), body);
+        }
+        Action::Efficient => {
+            let outcome = journal::note(&app.name, Some(&app), Origin::Rule, actions::set_efficiency(&app, true));
+            if outcome.ok {
+                let _ = slint::invoke_from_event_loop(move || with(|s, _| _ = s.efficient.insert(app.key)));
+            }
+        }
+        Action::Close => {
+            let outcome = actions::close(&app, false, Origin::Rule);
+            let title = if outcome.ok { "Regla aplicada" } else { "No se pudo aplicar una regla" };
+            let hint = if outcome.ok { " Puedes reabrirlo en Historial > Acciones." } else { "" };
+            tray::notify(title.into(), outcome.message + hint);
+        }
     }
 }
 
@@ -389,6 +421,9 @@ fn apply(u: Update) {
         s.render_startup(l);
         s.render_services();
         s.refresh_kernel(l);
+        if l.get_page() == 8 {
+            s.render_rules();
+        }
         if s.hist_drawn != clock::now() || l.get_hist_tab() == 1 {
             s.render_history(l);
         }
@@ -574,6 +609,7 @@ impl State {
             },
             path: if a.path.starts_with('\\') { "" } else { a.path.as_str() }.into(),
             efficient: self.efficient.contains(&a.key),
+            rule: rules::get(&a.key).map(|r| r.describe()).unwrap_or_default().into(),
             icon: self.icon(&a.path),
         });
         let members = a.members.iter().map(|m| MemberRow {
@@ -754,6 +790,25 @@ impl State {
             row(i, h.app_name(i).into(), String::new(), mean, ratio(t, max))
         });
         sync(&self.models.hist_apps, rows.collect());
+    }
+
+    fn set_rule(&mut self, l: &Logic, rule: rules::Rule) {
+        if let Err(e) = rules::set(rule) {
+            self.toast(l, &Outcome { ok: false, message: format!("No se pudo guardar la regla: {e}") });
+        }
+        self.render_rules();
+        self.render_detail(l);
+        let _ = self.refresh.send(());
+    }
+
+    fn render_rules(&self) {
+        let rows = rules::all().into_iter().map(|r| RuleRow {
+            what: r.describe().into(),
+            icon: self.icon(&r.path),
+            key: r.key.into(),
+            name: r.name.into(),
+        });
+        sync(&self.models.rules, rows.collect());
     }
 
     fn render_kernel(&self, l: &Logic) {
@@ -980,7 +1035,7 @@ impl State {
     fn close(&mut self, l: &Logic, key: &str, force: bool) {
         let Some(app) = self.snapshot.app(key).cloned() else { return };
         // Lo seguro se cierra sin preguntar; lo demás siempre se confirma.
-        if app.safety == Safety::Safe && !force {
+        if app.safety == Safety::Safe && !force && !app.keep {
             self.start_close(l, app, false);
             return;
         }
@@ -996,6 +1051,7 @@ impl State {
         } else {
             format!("{} Si el programa te pregunta si quieres guardar, esperaremos tu respuesta.", app.reason)
         };
+        let body = if app.keep { format!("Lo marcaste como «nunca cerrar». {body}") } else { body };
         self.ask(l, Pending::Close { key: key.into(), force }, title, body, verb, force);
     }
 
@@ -1055,6 +1111,48 @@ fn connect(l: &Logic) {
             show_settings(l);
         });
     });
+    l.on_edit_rule(|key| {
+        with(|s, l| {
+            let rule = rules::get(&key).unwrap_or_else(|| rules::Rule {
+                key: key.to_string(),
+                name: s.snapshot.app(&key).map(|a| a.name.clone()).unwrap_or_default(),
+                ..Default::default()
+            });
+            l.set_rule(Rule {
+                key,
+                name: rule.name.into(),
+                keep: rule.keep,
+                action: rule.action as i32,
+                mem: rule.mem_mb as i32,
+                idle: rule.idle_min as i32,
+            });
+        });
+    });
+    l.on_save_rule(|| {
+        with(|s, l| {
+            let r = l.get_rule();
+            l.set_rule(Rule::default());
+            let path = match (s.snapshot.app(&r.key), rules::get(&r.key)) {
+                (Some(app), _) => app.path.clone(),
+                (None, old) => old.map(|o| o.path).unwrap_or_default(),
+            };
+            s.set_rule(
+                l,
+                rules::Rule {
+                    key: r.key.into(),
+                    name: r.name.into(),
+                    path,
+                    keep: r.keep,
+                    action: Action::from_code(r.action),
+                    mem_mb: r.mem.max(0) as u32,
+                    idle_min: r.idle.max(0) as u32,
+                },
+            );
+        });
+    });
+    l.on_delete_rule(|key| {
+        with(|s, l| s.set_rule(l, rules::Rule { key: key.into(), ..Default::default() }));
+    });
     l.on_clear_log(|| {
         with(|s, l| {
             let body = "Ya no podrás reabrir desde aquí lo que se cerró. No se puede deshacer.";
@@ -1080,6 +1178,7 @@ fn connect(l: &Logic) {
             s.refresh_kernel(l);
             s.render_history(l);
             s.render_app_chart(l);
+            s.render_rules();
         });
     });
     l.on_select(|key| {

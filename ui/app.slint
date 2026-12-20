@@ -8,7 +8,7 @@ component NavItem inherits Rectangle {
     in property <image> icon;
     in property <int> page;
     property <bool> active: Logic.page == page;
-    height: 38px;
+    height: 36px;
     border-radius: 8px;
     background: active ? Theme.raised : touch.has-hover ? Theme.panel : transparent;
     accessible-role: tab;
@@ -44,7 +44,7 @@ component Sidebar inherits Rectangle {
         spacing: 3px;
         HorizontalLayout {
             padding: 6px;
-            padding-bottom: 20px;
+            padding-bottom: 16px;
             spacing: 10px;
             Image { source: @image-url("../assets/logo.svg"); width: 30px; height: 30px; }
             Label { text: "RAM Saver"; font-size: 15px; font-weight: 650; }
@@ -56,6 +56,7 @@ component Sidebar inherits Rectangle {
         NavItem { page: 5; text: "Núcleo y compartida"; icon: @image-url("icons/kernel.svg"); }
         NavItem { page: 3; text: "Arranque"; icon: @image-url("icons/startup.svg"); }
         NavItem { page: 4; text: "Optimizar"; icon: @image-url("icons/optimize.svg"); }
+        NavItem { page: 8; text: "Automático"; icon: @image-url("icons/auto.svg"); }
         NavItem { page: 6; text: "Ajustes"; icon: @image-url("icons/settings.svg"); }
         Rectangle { vertical-stretch: 1; }
         if Logic.update != "": VerticalLayout {
@@ -67,7 +68,7 @@ component Sidebar inherits Rectangle {
         if !Logic.admin: VerticalLayout {
             spacing: 9px;
             padding: 6px;
-            Label { text: "Algunas acciones necesitan permisos de administrador."; color: Theme.faint; font-size: 11.5px; wrap: word-wrap; }
+            if Logic.update == "": Label { text: "Algunas acciones necesitan permisos de administrador."; color: Theme.faint; font-size: 11.5px; wrap: word-wrap; }
             Btn { text: "Abrir como admin"; icon: @image-url("icons/shield.svg"); clicked => { Logic.relaunch-admin(); } }
         }
         if Logic.admin: HorizontalLayout {
@@ -312,6 +313,142 @@ component OverviewPage inherits ScrollView {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+// ── Automático ──────────────────────────────────────────────────────────
+
+component Choice inherits VerticalLayout {
+    in property <string> title;
+    in property <[{ name: string, value: int }]> options;
+    in property <int> value;
+    callback picked(int);
+    spacing: 8px;
+    Label { text: root.title; color: Theme.muted; font-size: 12.5px; }
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for o in root.options: Chip { text: o.name; note: ""; active: root.value == o.value; clicked => { root.picked(o.value); } }
+    }
+}
+
+component RuleLayer inherits Rectangle {
+    background: #05070acc;
+    property <bool> complete: Logic.rule.action == 0 || Logic.rule.mem > 0 || Logic.rule.idle > 0;
+    function dismiss() { Logic.rule = { key: "" }; }
+    init => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            reject
+        }
+    }
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        width: 520px;
+        height: box.preferred-height;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.panel;
+        accessible-role: groupbox;
+        accessible-label: "Regla para " + Logic.rule.name;
+        TouchArea {}
+        box := VerticalLayout {
+            padding: 22px;
+            spacing: 16px;
+            Text { text: "Regla para " + Logic.rule.name; color: Theme.text; font-size: 17px; font-weight: 650; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Label { text: "Nunca cerrar"; font-weight: 600; }
+                    Label { text: "No se sugerirá ni entrará en el cierre rápido."; color: Theme.faint; font-size: 12px; }
+                }
+                VerticalLayout { alignment: center; Toggle { label: "Nunca cerrar"; checked: Logic.rule.keep; toggled => { Logic.rule.keep = !Logic.rule.keep; if (Logic.rule.keep && Logic.rule.action == 3) { Logic.rule.action = 0; } } } }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+            Choice {
+                title: "Qué hacer";
+                options: [{ name: "Nada", value: 0 }, { name: "Avisarme", value: 1 }, { name: "Modo eficiente", value: 2 }, { name: "Cerrarlo", value: 3 }];
+                value: Logic.rule.action;
+                picked(v) => { Logic.rule.action = v; if (v == 3) { Logic.rule.keep = false; } }
+            }
+            if Logic.rule.action != 0: Choice {
+                title: "Si usa más de";
+                options: [{ name: "Da igual", value: 0 }, { name: "500 MB", value: 500 }, { name: "1 GB", value: 1024 }, { name: "2 GB", value: 2048 }, { name: "4 GB", value: 4096 }, { name: "8 GB", value: 8192 }];
+                value: Logic.rule.mem;
+                picked(v) => { Logic.rule.mem = v; }
+            }
+            if Logic.rule.action != 0: Choice {
+                title: "Y lleva sin usarse más de";
+                options: [{ name: "Da igual", value: 0 }, { name: "10 min", value: 10 }, { name: "30 min", value: 30 }, { name: "1 h", value: 60 }, { name: "3 h", value: 180 }];
+                value: Logic.rule.idle;
+                picked(v) => { Logic.rule.idle = v; }
+            }
+            if Logic.rule.action != 0: Text {
+                text: !root.complete ? "Elige cuánta RAM o cuánto tiempo sin usarse."
+                    : Logic.rule.action == 3 ? "Nunca se cierra mientras lo usas, suena o está en llamada. Si pregunta por guardar, se queda abierto."
+                    : Logic.rule.action == 2 ? "Cede su RAM primero, sin cerrarse. Dura hasta que se cierre."
+                    : "Recibirás un aviso de Windows, como mucho cada 30 minutos.";
+                color: root.complete ? Theme.muted : Theme.warn;
+                font-size: 12.5px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                padding-top: 4px;
+                spacing: 8px;
+                alignment: end;
+                Btn { text: "Cancelar"; clicked => { root.dismiss(); } }
+                Btn { primary: true; text: "Guardar"; enabled: root.complete; clicked => { Logic.save-rule(); } }
+            }
+        }
+    }
+}
+
+component AutoPage inherits ScrollView {
+    content-width: self.visible-width;
+    VerticalLayout {
+        padding: 26px;
+        spacing: 10px;
+        alignment: start;
+        PageHeader {
+            title: "Automático";
+            subtitle: "Lo que RAM Saver hace por ti mientras está abierto o en la bandeja.";
+        }
+        HorizontalLayout {
+            padding-top: 6px;
+            Label { text: "Reglas por programa"; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+            Btn { text: "Elegir programa"; clicked => { Logic.page = 1; Logic.view-changed(); } }
+        }
+        if Logic.rules.length == 0: Rectangle {
+            height: 92px;
+            border-radius: 10px;
+            background: Theme.panel;
+            Text { width: parent.width - 60px; text: "Aún no hay reglas. Elige un programa y pulsa «Crear» en su panel: puedes avisar, ponerlo en modo eficiente, cerrarlo solo o no cerrarlo nunca."; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        for row in Logic.rules: Rectangle {
+            height: 54px;
+            border-radius: 8px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                VerticalLayout { alignment: center; AppIcon { icon: row.icon; } }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    min-width: 80px;
+                    preferred-width: 80px;
+                    Label { text: row.name; font-weight: 500; }
+                    Label { text: row.what; color: Theme.muted; font-size: 12px; }
+                }
+                VerticalLayout { alignment: center; Btn { text: "Cambiar"; clicked => { Logic.edit-rule(row.key); } } }
+                VerticalLayout { alignment: center; IconBtn { label: "Quitar la regla de " + row.name; icon: @image-url("icons/close.svg"); clicked => { Logic.delete-rule(row.key); } } }
             }
         }
     }
@@ -737,6 +874,13 @@ component DetailPanel inherits Rectangle {
                     Label { text: "Cede su RAM primero, sin cerrarse"; color: Theme.faint; font-size: 11px; }
                 }
                 VerticalLayout { alignment: center; Toggle { label: "Modo eficiente"; checked: Logic.detail.efficient; toggled => { Logic.toggle-efficiency(); } } }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                height: 32px;
+                VerticalLayout { alignment: center; Icon { source: @image-url("icons/auto.svg"); colorize: Logic.detail.rule != "" ? Theme.programs : Theme.faint; } }
+                Text { text: Logic.detail.rule != "" ? Logic.detail.rule : "Sin regla automática"; color: Logic.detail.rule != "" ? Theme.text : Theme.muted; font-size: 12px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Btn { height: 28px; text: Logic.detail.rule != "" ? "Cambiar" : "Crear"; accessible-label: "Regla automática"; clicked => { Logic.edit-rule(Logic.detail.key); } } }
             }
         }
         HorizontalLayout {
@@ -1317,6 +1461,7 @@ export component AppWindow inherits Window {
             if Logic.page == 5: KernelPage { width: 100%; height: 100%; }
             if Logic.page == 3: StartupPage { width: 100%; height: 100%; }
             if Logic.page == 4: OptimizePage { width: 100%; height: 100%; }
+            if Logic.page == 8: AutoPage { width: 100%; height: 100%; }
             if Logic.page == 6: SettingsPage { width: 100%; height: 100%; }
         }
     }
@@ -1324,5 +1469,6 @@ export component AppWindow inherits Window {
         x: 204px + (root.width - 204px - self.width) / 2;
         y: root.height - self.height - 20px;
     }
+    if Logic.rule.key != "": RuleLayer { width: 100%; height: 100%; }
     if Logic.dialog.kind != 0: DialogLayer { width: 100%; height: 100%; }
 }

@@ -4,13 +4,14 @@
 
 use super::kb;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Safety {
     /// Se puede cerrar sin consecuencias para Windows ni para tu trabajo.
     Safe,
     /// Puede haber algo sin guardar o no lo reconocemos.
     Caution,
     /// Windows, drivers o antivirus: no se ofrece cerrarlo.
+    #[default]
     Protected,
 }
 

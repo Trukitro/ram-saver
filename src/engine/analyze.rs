@@ -47,7 +47,7 @@ pub struct Member {
     pub role: &'static str,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct App {
     pub key: String,
     pub name: String,
@@ -70,6 +70,8 @@ pub struct App {
     pub audio: Option<Audio>,
     /// Lo cerramos y algo lo volvió a abrir: no tiene sentido insistir.
     pub reopens: bool,
+    /// El usuario pidió no cerrarlo ni sugerirlo nunca.
+    pub keep: bool,
     pub members: Vec<Member>,
     pub hwnds: Vec<isize>,
     pub hung: bool,
@@ -93,6 +95,7 @@ impl App {
             && !self.busy
             && !self.has_guest
             && !self.reopens
+            && !self.keep
             && self.audio.is_none()
             && self.idle_secs.is_none_or(|s| s > 60)
             && self.private > 15 * MB
@@ -209,6 +212,8 @@ impl Analyzer {
         let cpu = self.cpu_usage(&procs, now);
         let mut apps = self.group(&procs, &services, &cpu, now);
         self.track(&mut apps, now);
+        let kept = crate::rules::kept();
+        apps.iter_mut().for_each(|a| a.keep = kept.contains(&a.key));
         apps.sort_by_key(|a| Reverse(a.private));
 
         let sum = |w: bool| apps.iter().filter(|a| a.windows == w).map(|a| a.private).sum::<u64>();
@@ -309,6 +314,7 @@ impl Analyzer {
             let cpu: f32 = members.iter().filter_map(|p| cpu.get(&p.pid)).sum();
             apps.push(App {
                 reopens,
+                keep: false,
                 audio,
                 name,
                 what,
@@ -526,6 +532,7 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
     }
     let heavy = |a: &&App| {
         a.safety == Safety::Caution
+            && !a.keep
             && a.leak.is_none()
             && !a.hung
             && !a.impostor

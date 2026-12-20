@@ -2,6 +2,13 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.10.0] - 2026-12-20
+
+### Añadido
+- Reglas por programa: avisar, poner en modo eficiente o cerrar cuando usa demasiada RAM o lleva rato sin usarse. Nunca se cierra lo que estás usando, suena o está en llamada.
+- «Nunca cerrar»: el programa deja de aparecer en las sugerencias y en el cierre rápido.
+- Página «Automático» con todas las reglas.
+
 ## [0.9.0] - 2026-12-20
 
 ### Añadido

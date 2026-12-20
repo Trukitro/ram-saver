@@ -26,6 +26,10 @@ export struct LogRow { name: string, sub: string, value: string, origin: string,
 export struct HistTick { x: float, y: float, label: string }
 export struct HistRow { key: string, name: string, sub: string, value: string, ratio: float, icon: image }
 
+// Regla automática de un programa. `action`: 0 nada, 1 avisar, 2 modo eficiente, 3 cerrar.
+export struct Rule { key: string, name: string, keep: bool, action: int, mem: int, idle: int }
+export struct RuleRow { key: string, name: string, what: string, icon: image }
+
 export struct IssueRow {
     severity: int,
     title: string,
@@ -53,6 +57,7 @@ export struct Detail {
     activity: string,
     path: string,
     efficient: bool,
+    rule: string,
     icon: image,
 }
 
@@ -138,6 +143,9 @@ export global Logic {
     in property <int> startup-enabled;
     in property <[ServiceRow]> services;
     in-out property <Dialog> dialog;
+    // Regla que se está editando; sin clave, el editor está cerrado.
+    in-out property <Rule> rule;
+    in property <[RuleRow]> rules;
     in property <[PickRow]> picks;
     in property <string> pick-total;
     in-out property <string> toast;
@@ -153,6 +161,9 @@ export global Logic {
     callback close-parts();
     callback toggle-efficiency();
     callback open-location();
+    callback edit-rule(string);
+    callback save-rule();
+    callback delete-rule(string);
     callback run-fix(int, string);
     callback open-quick-fix();
     callback toggle-pick(int);
