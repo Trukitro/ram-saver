@@ -97,6 +97,11 @@ export global Logic {
     in property <Overview> overview;
     in property <[float]> history;
     in property <int> seconds-per-sample: 2;
+    // Gráfico del programa abierto en el panel: 0 = 1 h, 1 = 24 h, 2 = 7 días.
+    in-out property <int> app-range: 1;
+    in property <[HistPoint]> app-points;
+    in property <string> app-max;
+    in property <string> app-leak;
     in-out property <int> hist-range: 0;
     in property <[HistPoint]> hist-points;
     in property <[HistTick]> hist-ticks;

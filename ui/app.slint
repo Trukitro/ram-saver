@@ -558,6 +558,61 @@ component Row inherits Rectangle {
     }
 }
 
+component AppChart inherits Rectangle {
+    in property <[HistPoint]> points: Logic.app-points;
+    property <int> at: points.length == 0 ? 0 : Logic.hist-index(points, hover.mouse-x / hover.width);
+    property <bool> reading: hover.has-hover && points.length > 1;
+    height: 102px;
+    HorizontalLayout {
+        y: 0;
+        height: 22px;
+        spacing: 2px;
+        Label {
+            text: root.reading ? root.points[root.at].who + " · " + root.points[root.at].when : Logic.app-max;
+            color: root.reading ? Theme.text : Theme.faint;
+            font-size: 11.5px;
+            horizontal-stretch: 1;
+            min-width: 60px;
+            preferred-width: 60px;
+        }
+        for name[i] in ["1 h", "24 h", "7 d"]: Rectangle {
+            width: 36px;
+            border-radius: 6px;
+            background: Logic.app-range == i ? Theme.hover : range.has-hover ? Theme.raised : transparent;
+            accessible-role: button;
+            accessible-label: "Ver " + name;
+            accessible-action-default => { range.clicked(); }
+            Text { text: name; color: Logic.app-range == i ? Theme.text : Theme.faint; font-size: 11.5px; }
+            range := TouchArea { mouse-cursor: pointer; clicked => { Logic.app-range = i; Logic.view-changed(); } }
+        }
+    }
+    Rectangle {
+        y: 28px;
+        height: 74px;
+        border-radius: 8px;
+        background: Theme.raised;
+        if root.points.length < 2: Label { text: "Aún sin datos de este periodo"; color: Theme.faint; font-size: 11.5px; horizontal-alignment: center; }
+        Rectangle {
+            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+            Path {
+                width: 100%; height: 100%;
+                viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+                commands: Logic.hist-path(root.points, self.width, self.height, true);
+                fill: (Logic.app-leak != "" ? Theme.warn : Theme.programs).with-alpha(16%);
+            }
+            Path {
+                width: 100%; height: 100%;
+                viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+                commands: Logic.hist-path(root.points, self.width, self.height, false);
+                stroke: Logic.app-leak != "" ? Theme.warn : Theme.programs;
+                stroke-width: 1.5px;
+            }
+            hover := TouchArea {}
+            if root.reading: Rectangle { x: parent.width * root.points[root.at].x; width: 1px; background: Theme.muted; }
+        }
+    }
+}
+
 component DetailPanel inherits Rectangle {
     width: Logic.has-parts ? 350px : 312px;
     background: Theme.panel;
@@ -584,6 +639,8 @@ component DetailPanel inherits Rectangle {
                 Label { text: item.v; font-size: 14px; font-weight: 600; }
             }
         }
+        AppChart {}
+        if Logic.app-leak != "": Text { text: Logic.app-leak; color: Theme.warn; font-size: 12px; wrap: word-wrap; }
         Rectangle {
             border-radius: 9px;
             background: Theme.raised;

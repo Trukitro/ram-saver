@@ -166,6 +166,10 @@ impl History {
         &self.samples[self.samples.partition_point(|s| s.minute < minute)..]
     }
 
+    pub fn app_id(&self, key: &str) -> Option<u16> {
+        self.index.get(key).copied()
+    }
+
     pub fn app_name(&self, i: u16) -> &str {
         self.names.get(i as usize).map_or("", |n| &n.1)
     }
@@ -239,6 +243,26 @@ pub fn merge(group: &[Sample]) -> Option<Sample> {
     })
 }
 
+/// Fuga lenta: horas creciendo sin soltar nada. Devuelve los MB que creció y en cuántos minutos.
+///
+/// Se mira el mínimo de cada media hora, que es lo que el programa ya no devuelve.
+pub fn slow_leak(uses: &[(u32, u32)]) -> Option<(u32, u32)> {
+    const STEP: u32 = 30;
+    let last = uses.last()?.0;
+    // Solo el último tramo seguido: si el programa se cerró, la cuenta empieza de nuevo.
+    let gap = uses.windows(2).rposition(|w| w[1].0 > w[0].0 + STEP).map_or(0, |i| i + 1);
+    let lows: Vec<u32> = uses[gap..]
+        .chunk_by(|a, b| (last - a.0) / STEP == (last - b.0) / STEP)
+        .filter_map(|c| c.iter().map(|u| u.1).min())
+        .collect();
+    let (first, end) = (*lows.first()?, *lows.last()?);
+    let growth = end.checked_sub(first)?;
+    let rising = lows.windows(2).filter(|w| w[1] > w[0]).count();
+    let late = end.saturating_sub(lows[lows.len() / 2]);
+    let steady = lows.len() >= 6 && rising * 100 >= (lows.len() - 1) * 85 && late * 3 > growth;
+    (steady && growth > 300 && growth * 2 > first).then(|| (growth, last - uses[gap].0))
+}
+
 /// Rato seguido por encima del límite.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Episode {
@@ -310,6 +334,21 @@ mod tests {
         assert_eq!(out[0].apps, [(0, 1000)]);
         // Resumir otra vez no cambia nada.
         assert_eq!(compact(out.clone(), now), out);
+    }
+
+    #[test]
+    fn slow_leaks_need_hours_of_steady_growth() {
+        let run = |f: &dyn Fn(u32) -> u32| (0..300).map(|m| (m, f(m))).collect::<Vec<_>>();
+        assert!(slow_leak(&run(&|m| 400 + m * 3)).is_some_and(|(mb, min)| mb > 700 && min == 299));
+        // Carga al abrir y luego se queda igual; sube y baja; crece muy poco.
+        assert_eq!(slow_leak(&run(&|m| 400 + m.min(60) * 20)), None);
+        assert_eq!(slow_leak(&run(&|m| 900 + (m % 90) * 10)), None);
+        assert_eq!(slow_leak(&run(&|m| 400 + m / 3)), None);
+        // Un cierre por medio reinicia la cuenta.
+        let mut cut = run(&|m| 400 + m * 3);
+        cut.retain(|u| !(150..200).contains(&u.0));
+        assert_eq!(slow_leak(&cut), None);
+        assert_eq!(slow_leak(&[]), None);
     }
 
     #[test]

@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.8.0] - 2026-12-20
+
+### Añadido
+- Gráfico de RAM de cada programa en su panel: última hora, 24 horas y 7 días. Al pasar el ratón muestra cuánto usaba en cada momento.
+- Aviso de posible fuga lenta: el programa lleva horas creciendo sin soltar memoria.
+
 ## [0.7.0] - 2026-12-20
 
 ### Añadido

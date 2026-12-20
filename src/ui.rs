@@ -100,6 +100,8 @@ struct State {
     checked: HashSet<String>,
     kernel: Vec<Section>,
     kernel_read: Option<Instant>,
+    /// Programa, periodo y minuto del gráfico del panel.
+    chart_drawn: RefCell<(String, i32, u32)>,
     /// Minuto del último dibujo del historial.
     hist_drawn: u32,
     kernel_loading: bool,
@@ -169,6 +171,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         checked: HashSet::new(),
         kernel: Vec::new(),
         kernel_read: None,
+        chart_drawn: RefCell::default(),
         hist_drawn: 0,
         kernel_loading: false,
         order: Vec::new(),
@@ -572,6 +575,7 @@ impl State {
             mem: human(m.target.private).into(),
         });
         sync(&self.models.members, members.collect());
+        self.render_app_chart(l);
 
         let browser = tabs::is_browser(&a.exe);
         l.set_has_parts(browser);
@@ -579,6 +583,42 @@ impl State {
             self.refresh_tabs(false);
             self.render_parts(l);
         }
+    }
+
+    fn render_app_chart(&self, l: &Logic) {
+        let Some(a) = self.snapshot.app(&self.selected) else { return };
+        // Solo hay un punto nuevo por minuto: no se redibuja en cada lectura.
+        let drawn = (a.key.clone(), l.get_app_range(), clock::now());
+        if self.chart_drawn.replace(drawn.clone()) == drawn {
+            return;
+        }
+        let length = [60, DAY, 7 * DAY][l.get_app_range().clamp(0, 2) as usize];
+        let start = clock::now() - length;
+        let empty = ModelRc::new(VecModel::<HistPoint>::default());
+        let drawn = history::with(|h| {
+            let id = h.app_id(&a.key)?;
+            let used = |s: &Sample| s.apps.iter().find(|u| u.0 == id).map(|u| u.1);
+            let of = |from: u32| h.since(from).iter().filter(|s| used(s).is_some()).cloned().collect::<Vec<_>>();
+            let samples = of(start);
+            let max = samples.iter().filter_map(&used).max()?;
+            let mb = |s: &Sample| used(s).unwrap_or_default();
+            let points =
+                hist_points(&samples, start, length, |s| mb(s) as f32 / max as f32, |s| human(mb(s) as u64 * MB));
+            let day: Vec<(u32, u32)> = of(clock::now() - DAY).iter().map(|s| (s.minute, mb(s))).collect();
+            let leak = history::slow_leak(&day);
+            Some((points, format!("Máximo {}", human(max as u64 * MB)), leak))
+        });
+        let (points, max, leak) = match drawn.flatten() {
+            Some((points, max, leak)) => (ModelRc::new(VecModel::from(points)), max, leak),
+            None => (empty, String::new(), None),
+        };
+        let leak = leak.map(|(mb, minutes)| {
+            let (size, time) = (human(mb as u64 * MB), clock::span(minutes));
+            format!("Posible fuga: creció {size} en {time} sin soltarlos. Reiniciar el programa los recupera.")
+        });
+        l.set_app_points(points);
+        l.set_app_max(max.into());
+        l.set_app_leak(leak.unwrap_or_default().into());
     }
 
     fn refresh_kernel(&mut self, l: &Logic) {
@@ -993,6 +1033,7 @@ fn connect(l: &Logic) {
             s.render_kernel(l);
             s.refresh_kernel(l);
             s.render_history(l);
+            s.render_app_chart(l);
         });
     });
     l.on_select(|key| {
