@@ -5,6 +5,7 @@ mod engine;
 mod game;
 mod history;
 mod journal;
+mod lang;
 mod mini;
 mod rules;
 mod settings;
@@ -39,6 +40,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         return Ok(());
     }
+    lang::settle();
     ui::run(has(engine::startup::TRAY_FLAG))
 }
 
@@ -52,18 +54,20 @@ fn already_running() -> bool {
 /// `ram-saver --report | more`: el mismo análisis en texto, sin ventana.
 fn report() {
     use engine::analyze::{Analyzer, human};
+    use lang::{t, tr};
     let mut analyzer = Analyzer::new();
     analyzer.snapshot();
     std::thread::sleep(std::time::Duration::from_secs(1));
     let s = analyzer.snapshot();
     let m = &s.memory;
-    println!("RAM en uso: {} de {} ({:.0} %)", human(m.used()), human(m.total), m.used_pct());
     println!(
-        "Programas {} | Windows {} | Núcleo y compartida {}\n",
-        human(s.programs_bytes),
-        human(s.windows_bytes),
-        human(s.shared_bytes)
+        "{}",
+        tr!("RAM en uso: {} de {} ({:.0} %)" => "RAM in use: {} of {} ({:.0} %)", human(m.used()), human(m.total), m.used_pct())
     );
+    let (programs, windows, shared) = (human(s.programs_bytes), human(s.windows_bytes), human(s.shared_bytes));
+    println!("{}: {programs}", t("Programas", "Programs"));
+    println!("Windows: {windows}");
+    println!("{}: {shared}\n", t("Núcleo y compartida", "Kernel and shared"));
     for a in s.apps.iter().take(40) {
         let origin = if a.windows { "Windows" } else { "" };
         println!("{:>8}  {:<10} {origin:<8} {}", human(a.private), format!("{:?}", a.safety), a.name);

@@ -1,5 +1,6 @@
 //! ¿Hace falta más RAM? Se responde con el uso real guardado, no con el de ahora mismo.
 
+use crate::lang::{t, tr};
 use crate::{clock, engine::modules::Board, history::Sample};
 
 /// Con menos horas que estas cualquier respuesta sería una corazonada.
@@ -42,8 +43,8 @@ pub fn judge(samples: &[Sample], total_mb: u64, board: &Board) -> Verdict {
     let (full, high) = (share(90.0), share(80.0));
     let busy = percentile(samples, minutes, 0.95);
     let gb = (total_mb as f32 / 1024.0).round() as u64;
-    let facts = format!(
-        "En {} de uso, el 95 % del tiempo estuviste por debajo del {busy:.0} %. Pasaste del 90 % durante el {:.0} % del tiempo.",
+    let facts = tr!(
+        "En {} de uso, el 95 % del tiempo estuviste por debajo del {busy:.0} %. Pasaste del 90 % durante el {:.0} % del tiempo." => "In {} of use, you stayed below {busy:.0} % for 95 % of the time. You went over 90 % for {:.0} % of the time.",
         clock::span(minutes / 60 * 60),
         full * 100.0
     );
@@ -57,22 +58,22 @@ pub fn judge(samples: &[Sample], total_mb: u64, board: &Board) -> Verdict {
     };
     let (title, why) = match need {
         Need::Unknown => (
-            "Aún no lo sé".into(),
-            format!(
-                "Llevo {} de datos y necesito {}. Deja RAM Saver en la bandeja unos días.",
+            t("Aún no lo sé", "I don't know yet").into(),
+            tr!(
+                "Llevo {} de datos y necesito {}. Deja RAM Saver en la bandeja unos días." => "I have {} of data and need {}. Leave RAM Saver in the tray for a few days.",
                 clock::span(minutes),
                 clock::span(ENOUGH)
             ),
         ),
-        Need::No => (format!("No: con {gb} GB te sobra"), facts),
+        Need::No => (tr!("No: con {gb} GB te sobra" => "No: {gb} GB is plenty"), facts),
         Need::Tight => (
-            format!("Vas justo con {gb} GB"),
-            format!("{facts} Te basta con cerrar lo que no uses, pero si te molesta a menudo, ampliar se notaría."),
+            tr!("Vas justo con {gb} GB" => "{gb} GB is a tight fit"),
+            tr!("{facts} Te basta con cerrar lo que no uses, pero si te molesta a menudo, ampliar se notaría." => "{facts} Closing what you don't use is enough, but if it bothers you often, an upgrade would be noticeable."),
         ),
         Need::Yes => (
             match wanted {
-                Some(w) => format!("Sí: te irían bien {w} GB"),
-                None => "Sí, te falta RAM".into(),
+                Some(w) => tr!("Sí: te irían bien {w} GB" => "Yes: {w} GB would suit you"),
+                None => t("Sí, te falta RAM", "Yes, you're short on RAM").into(),
             },
             facts,
         ),
@@ -105,21 +106,35 @@ fn how(board: &Board, gb: u64, wanted: Option<u64>, need: Need) -> String {
     let free = board.free();
     let Some(module) = board.slots.iter().find(|s| s.mb > 0) else { return String::new() };
     let like = match (module.kind, module.speed) {
-        ("", 0) => "iguales a los que ya tienes".into(),
-        (kind, 0) => format!("{kind} como los que ya tienes"),
-        (kind, speed) => format!("{kind} a {speed} MT/s, como los que ya tienes"),
+        ("", 0) => t("iguales a los que ya tienes", "identical to the ones you have").into(),
+        (kind, 0) => tr!("{kind} como los que ya tienes" => "{kind} like the ones you have"),
+        (kind, speed) => {
+            tr!("{kind} a {speed} MT/s, como los que ya tienes" => "{kind} at {speed} MT/s, like the ones you have")
+        }
     };
-    let intro = if matches!(need, Need::Yes | Need::Tight) { "" } else { "Si algún día amplías: " };
-    let text = if board.soldered() && free == 0 {
-        "la memoria va soldada a la placa y no se puede ampliar.".to_owned()
-    } else if board.max_mb > 0 && gb * 1024 >= board.max_mb {
-        "ya tienes el máximo que admite tu placa.".to_owned()
-    } else if free > 0 {
-        let slots = if free == 1 { "una ranura libre".into() } else { format!("{free} ranuras libres") };
-        format!("tienes {slots}. Puedes añadir módulos {like}.")
+    let intro = if matches!(need, Need::Yes | Need::Tight) {
+        ""
     } else {
-        let target = wanted.map(|w| format!(" para llegar a {w} GB")).unwrap_or_default();
-        format!("las {} ranuras están ocupadas: hay que sustituir módulos{target}. Busca {like}.", board.slots.len())
+        t("Si algún día amplías: ", "If you ever upgrade: ")
+    };
+    let text = if board.soldered() && free == 0 {
+        t(
+            "la memoria va soldada a la placa y no se puede ampliar.",
+            "the memory is soldered to the board and can't be upgraded.",
+        )
+        .to_owned()
+    } else if board.max_mb > 0 && gb * 1024 >= board.max_mb {
+        t("ya tienes el máximo que admite tu placa.", "you already have the maximum your board supports.").to_owned()
+    } else if free > 0 {
+        let slots = if free == 1 {
+            t("una ranura libre", "one free slot").into()
+        } else {
+            tr!("{free} ranuras libres" => "{free} free slots")
+        };
+        tr!("tienes {slots}. Puedes añadir módulos {like}." => "you have {slots}. You can add modules: {like}.")
+    } else {
+        let target = wanted.map(|w| tr!(" para llegar a {w} GB" => " to reach {w} GB")).unwrap_or_default();
+        tr!("las {} ranuras están ocupadas: hay que sustituir módulos{target}. Busca {like}." => "all {} slots are taken: you need to replace modules{target}. Look for {like}.", board.slots.len())
     };
     if intro.is_empty() {
         let mut c = text.chars();

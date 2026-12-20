@@ -78,7 +78,8 @@ mod tests {
         }
         for (i, a) in out.iter().enumerate() {
             for b in &out[i + 1..] {
-                let overlap = (a.x + a.w).min(b.x + b.w) - a.x.max(b.x) > 0.01 && (a.y + a.h).min(b.y + b.h) - a.y.max(b.y) > 0.01;
+                let overlap = (a.x + a.w).min(b.x + b.w) - a.x.max(b.x) > 0.01
+                    && (a.y + a.h).min(b.y + b.h) - a.y.max(b.y) > 0.01;
                 assert!(!overlap, "{a:?} {b:?}");
             }
         }

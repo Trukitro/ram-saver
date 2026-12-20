@@ -1,27 +1,36 @@
 // Colores y piezas básicas de la interfaz.
 
 export global Theme {
-    out property <color> bg: #0e1218;
-    out property <color> side: #0a0d12;
-    out property <color> panel: #151a22;
-    out property <color> raised: #1d242f;
-    out property <color> hover: #222b38;
-    out property <color> line: #262f3c;
-    out property <color> text: #e8ecf2;
-    out property <color> muted: #9aa6b7;
-    out property <color> faint: #748195;
+    in property <bool> light;
+    out property <color> bg: light ? #f4f6f9 : #0e1218;
+    out property <color> side: light ? #e9edf2 : #0a0d12;
+    out property <color> panel: light ? #ffffff : #151a22;
+    out property <color> raised: light ? #e8ecf2 : #1d242f;
+    out property <color> hover: light ? #dde3eb : #222b38;
+    out property <color> line: light ? #d3dae3 : #262f3c;
+    out property <color> text: light ? #141a22 : #e8ecf2;
+    out property <color> muted: light ? #4d5a6b : #9aa6b7;
+    out property <color> faint: light ? #657184 : #748195;
+
+    out property <color> nav-active: light ? #ffffff : raised;
+
+    // Botón principal y lo que se escribe encima de un color.
+    out property <color> primary-hover: light ? #000000 : #ffffff;
+    out property <color> on-primary: light ? #ffffff : #0e1218;
+    out property <color> on-primary-dim: light ? #aab4c2 : #465265;
+    out property <color> on-series: light ? #ffffff : #0e1218;
 
     // Series de datos (validadas para daltonismo sobre `panel`).
-    out property <color> programs: #3987e5;
-    out property <color> windows: #199e70;
-    out property <color> shared: #9085e9;
-    out property <color> cache: #465265;
-    out property <color> free: #29323f;
+    out property <color> programs: light ? #2a78d6 : #3987e5;
+    out property <color> windows: light ? #1b8a5f : #199e70;
+    out property <color> shared: light ? #4a3aa7 : #9085e9;
+    out property <color> cache: light ? #a3aebd : #465265;
+    out property <color> free: light ? #dde3eb : #29323f;
 
     // Estados: siempre acompañados de icono y texto.
-    out property <color> good: #3ecf8e;
-    out property <color> warn: #e5b454;
-    out property <color> bad: #f07178;
+    out property <color> good: light ? #0d7a4c : #3ecf8e;
+    out property <color> warn: light ? #8f5b00 : #e5b454;
+    out property <color> bad: light ? #c0313b : #f07178;
 
     public pure function safety-color(s: int) -> color {
         s == 0 ? good : s == 1 ? warn : muted
@@ -30,7 +39,7 @@ export global Theme {
         s == 0 ? @image-url("icons/check.svg") : s == 1 ? @image-url("icons/alert.svg") : @image-url("icons/lock.svg")
     }
     public pure function safety-label(s: int) -> string {
-        s == 0 ? "Seguro" : s == 1 ? "Revisar" : "Protegido"
+        s == 0 ? @tr("Seguro") : s == 1 ? @tr("Revisar") : @tr("Protegido")
     }
 }
 
@@ -55,13 +64,13 @@ export component Btn inherits Rectangle {
     in property <image> icon;
     callback clicked;
 
-    property <color> ink: !enabled ? Theme.faint : primary ? #0e1218 : danger ? Theme.bad : Theme.text;
+    property <color> ink: !enabled ? Theme.faint : primary ? Theme.on-primary : danger ? Theme.bad : Theme.text;
     height: 32px;
     min-width: 76px;
     border-radius: 7px;
     border-width: primary && enabled ? 0px : 1px;
     border-color: danger && enabled ? Theme.bad.with-alpha(45%) : Theme.line;
-    background: primary && enabled ? (touch.has-hover ? #ffffff : Theme.text) : touch.has-hover && enabled ? Theme.hover : Theme.raised;
+    background: primary && enabled ? (touch.has-hover ? Theme.primary-hover : Theme.text) : touch.has-hover && enabled ? Theme.hover : Theme.raised;
     animate background { duration: 90ms; }
 
     accessible-role: button;
@@ -188,8 +197,8 @@ export component Chip inherits Rectangle {
         padding-left: 13px;
         padding-right: 13px;
         spacing: 6px;
-        Label { text: root.text; color: root.active ? #0e1218 : Theme.text; font-size: 12.5px; font-weight: 600; }
-        Label { text: root.note; color: root.active ? #465265 : Theme.faint; font-size: 12px; }
+        Label { text: root.text; color: root.active ? Theme.on-primary : Theme.text; font-size: 12.5px; font-weight: 600; }
+        Label { text: root.note; color: root.active ? Theme.on-primary-dim : Theme.faint; font-size: 12px; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }

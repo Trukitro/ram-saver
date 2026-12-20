@@ -142,6 +142,8 @@ export global Logic {
     in property <bool> save-history;
     in property <bool> tray-number;
     in property <bool> mini;
+    in property <int> theme;
+    in property <int> language;
     in property <[IssueRow]> issues;
     in property <[AppRow]> rows;
     in property <int> count-all;
@@ -213,6 +215,8 @@ export global Logic {
     callback toggle-save-history();
     callback toggle-tray-number();
     callback toggle-mini();
+    callback set-theme(int);
+    callback set-language(int);
     callback clear-history();
     callback clear-log();
     callback map-resized(float, float);

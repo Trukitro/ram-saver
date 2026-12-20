@@ -9,6 +9,7 @@ use super::{
     services::{self, Service},
     tabs::is_browser,
 };
+use crate::lang::{lookup, t, tr};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -286,7 +287,7 @@ impl Analyzer {
             let known = if verdict.impostor { None } else { kb::find(&main.name) };
             let stem = main.name.strip_suffix(".exe").unwrap_or(&main.name);
             let name = match known {
-                Some(k) => k.name.to_owned(),
+                Some(k) => lookup(k.name).to_owned(),
                 None if !verdict.impostor && !meta.description.is_empty() => meta.description.clone(),
                 None => stem.to_owned(),
             };
@@ -294,10 +295,16 @@ impl Analyzer {
             let heard = members.iter().filter_map(|p| sounds.get(&p.pid)).max().copied();
             let audio = self.hold_audio(&key, heard, now);
             let mut what = match known {
-                _ if reopens => "Se vuelve a abrir solo al cerrarlo: desactívalo en sus ajustes.".into(),
-                Some(k) => k.what.to_owned(),
-                None if meta.company.is_empty() => "Programa sin editor identificado.".into(),
-                None => format!("Programa de {}.", meta.company.trim_end_matches('.')),
+                _ if reopens => t(
+                    "Se vuelve a abrir solo al cerrarlo: desactívalo en sus ajustes.",
+                    "It reopens on its own when closed: turn it off in its settings.",
+                )
+                .into(),
+                Some(k) => lookup(k.what).to_owned(),
+                None if meta.company.is_empty() => {
+                    t("Programa sin editor identificado.", "Program with no identified publisher.").into()
+                }
+                None => tr!("Programa de {}." => "Program by {}.", meta.company.trim_end_matches('.')),
             };
             if let Some(audio) = audio
                 && verdict.safety != Safety::Protected
@@ -413,8 +420,7 @@ fn owner<'a>(p: &'a Process, by_pid: &HashMap<u32, &'a Process>) -> &'a Process 
         match by_pid.get(&cur.parent) {
             // Un padre más joven que el hijo es un PID reutilizado.
             Some(parent)
-                if parent.created <= cur.created
-                    && !GENERIC_PARENTS.contains(&parent.name.to_lowercase().as_str()) =>
+                if parent.created <= cur.created && !GENERIC_PARENTS.contains(&parent.name.to_lowercase().as_str()) =>
             {
                 cur = parent
             }
@@ -432,9 +438,9 @@ fn group_key(p: &Process) -> String {
 fn member_label(p: &Process, hosted: &HashMap<u32, Vec<&Service>>) -> String {
     match hosted.get(&p.pid) {
         Some(s) if s.len() == 1 => s[0].display.clone(),
-        Some(s) => format!("{} y {} más", s[0].display, s.len() - 1),
+        Some(s) => tr!("{} y {} más" => "{} and {} more", s[0].display, s.len() - 1),
         None if !p.title.is_empty() => p.title.clone(),
-        None if !p.role.is_empty() => p.role.into(),
+        None if !p.role.is_empty() => lookup(p.role).into(),
         None => p.name.clone(),
     }
 }
@@ -458,9 +464,9 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
     if m.commit_pct() > 90.0 {
         add(
             Severity::Critical,
-            "Windows está a punto de quedarse sin memoria".into(),
-            format!(
-                "Está comprometido el {:.0} % del límite (RAM + archivo de paginación). Cierra ya los programas pesados.",
+            t("Windows está a punto de quedarse sin memoria", "Windows is about to run out of memory").into(),
+            tr!(
+                "Está comprometido el {:.0} % del límite (RAM + archivo de paginación). Cierra ya los programas pesados." => "{:.0} % of the limit is committed (RAM + page file). Close heavy programs now.",
                 m.commit_pct()
             ),
             Fix::GoOptimize,
@@ -469,8 +475,12 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
     } else if m.used_pct() > 88.0 {
         add(
             Severity::Warning,
-            "La RAM está casi llena".into(),
-            "Windows empieza a usar el disco como memoria y todo va más lento.".into(),
+            t("La RAM está casi llena", "RAM is almost full").into(),
+            t(
+                "Windows empieza a usar el disco como memoria y todo va más lento.",
+                "Windows starts using the disk as memory and everything slows down.",
+            )
+            .into(),
             Fix::GoOptimize,
             "",
         );
@@ -478,9 +488,9 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
     if m.nonpaged > (2 * GB).max(m.total / 10) {
         add(
             Severity::Warning,
-            "Un driver podría estar acumulando memoria".into(),
-            format!(
-                "El núcleo retiene {} que no puede liberar. Actualiza los drivers de red y gráfica, y reinicia el PC.",
+            t("Un driver podría estar acumulando memoria", "A driver may be piling up memory").into(),
+            tr!(
+                "El núcleo retiene {} que no puede liberar. Actualiza los drivers de red y gráfica, y reinicia el PC." => "The kernel holds {} it can't release. Update your network and graphics drivers and restart the PC.",
                 human(m.nonpaged)
             ),
             Fix::None,
@@ -493,24 +503,28 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
         if a.impostor {
             add(
                 Severity::Critical,
-                format!("«{}» puede no ser lo que dice", a.exe),
-                "Usa el nombre de un proceso de Windows, pero está en otra carpeta. Analízalo con tu antivirus.".into(),
+                tr!("«{}» puede no ser lo que dice" => "“{}” may not be what it claims", a.exe),
+                t(
+                    "Usa el nombre de un proceso de Windows, pero está en otra carpeta. Analízalo con tu antivirus.",
+                    "It uses the name of a Windows process but is in another folder. Scan it with your antivirus.",
+                )
+                .into(),
                 Fix::OpenLocation,
                 &a.key,
             );
         } else if a.hung && closable {
             add(
                 Severity::Warning,
-                format!("{} no responde", a.name),
-                format!("Está bloqueado y retiene {}. Espera un poco o fuerza su cierre.", human(a.private)),
+                tr!("{} no responde" => "{} isn't responding", a.name),
+                tr!("Está bloqueado y retiene {}. Espera un poco o fuerza su cierre." => "It's frozen and holding {}. Wait a bit or force it to close.", human(a.private)),
                 Fix::ForceClose,
                 &a.key,
             );
         } else if let Some(g) = a.leak {
             add(
                 Severity::Warning,
-                format!("{} no para de crecer", a.name),
-                format!("Ha sumado {} en pocos minutos sin soltarlos: posible fuga de memoria.", human(g)),
+                tr!("{} no para de crecer" => "{} keeps growing", a.name),
+                tr!("Ha sumado {} en pocos minutos sin soltarlos: posible fuga de memoria." => "It added {} in a few minutes without releasing it: possible memory leak.", human(g)),
                 if closable { Fix::Review } else { Fix::None },
                 &a.key,
             );
@@ -519,12 +533,12 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
 
     for a in apps.iter().filter(|a| a.quick_win() && a.private > 80 * MB).take(5) {
         let idle = match a.idle_secs {
-            Some(s) if s >= 120 => format!("Sin usar desde hace {} min.", s / 60),
-            _ => "Está en segundo plano.".into(),
+            Some(s) if s >= 120 => tr!("Sin usar desde hace {} min." => "Unused for {} min.", s / 60),
+            _ => t("Está en segundo plano.", "It's in the background.").into(),
         };
         add(
             Severity::Tip,
-            format!("Cierra {} y recupera {}", a.name, human(a.private)),
+            tr!("Cierra {} y recupera {}" => "Close {} and get back {}", a.name, human(a.private)),
             format!("{idle} {}", a.what),
             Fix::CloseSafe,
             &a.key,
@@ -544,11 +558,11 @@ fn find_issues(apps: &[App], m: &MemoryStatus) -> Vec<Issue> {
         let n = a.members.len();
         add(
             Severity::Tip,
-            format!("{} usa {}", a.name, human(a.private)),
-            format!(
-                "Es el {:.0} % de tu RAM, en {n} {}. Revisa si necesitas todo lo que tiene abierto.",
+            tr!("{} usa {}" => "{} uses {}", a.name, human(a.private)),
+            tr!(
+                "Es el {:.0} % de tu RAM, en {n} {}. Revisa si necesitas todo lo que tiene abierto." => "That's {:.0} % of your RAM, in {n} {}. Check whether you need everything it has open.",
                 ratio(a.private, m.total) * 100.0,
-                if n == 1 { "proceso" } else { "procesos" }
+                if n == 1 { t("proceso", "process") } else { t("procesos", "processes") }
             ),
             Fix::Review,
             &a.key,
@@ -578,7 +592,8 @@ mod tests {
 
     #[test]
     fn webview_belongs_to_its_host() {
-        let ps = [fake(1, 0, "host.exe", 10), fake(2, 1, "msedgewebview2.exe", 11), fake(3, 2, "msedgewebview2.exe", 12)];
+        let ps =
+            [fake(1, 0, "host.exe", 10), fake(2, 1, "msedgewebview2.exe", 11), fake(3, 2, "msedgewebview2.exe", 12)];
         let map = ps.iter().map(|p| (p.pid, p)).collect();
         assert_eq!(owner(&ps[2], &map).pid, 1);
     }

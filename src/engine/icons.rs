@@ -1,7 +1,10 @@
 //! Icono real de cada programa, en RGBA.
 
 use super::win::wide;
-use std::{mem::{size_of, zeroed}, ptr::null_mut};
+use std::{
+    mem::{size_of, zeroed},
+    ptr::null_mut,
+};
 use windows_sys::Win32::{
     Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,

@@ -3,7 +3,8 @@
 //! Vive en su propio hilo con una ventana oculta, que también recibe la señal de
 //! «ya estoy abierto» cuando se lanza el programa por segunda vez.
 
-use crate::engine::win::{Handle, wide};
+use crate::engine::win::{self, Handle, wide};
+use crate::lang::{t, tr};
 use std::{
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
@@ -18,7 +19,6 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::{
         LibraryLoader::GetModuleHandleW,
-        Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         Threading::{PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject},
     },
     UI::{Shell::*, WindowsAndMessaging::*},
@@ -153,7 +153,8 @@ unsafe fn run() {
         wc.lpszClassName = class.as_ptr();
         RegisterClassW(&wc);
         // Ventana normal, nunca visible: las de solo mensajes no se enteran de que el Explorador se reinició.
-        let hwnd = CreateWindowExW(0, class.as_ptr(), null(), 0, 0, 0, 0, 0, null_mut(), null_mut(), wc.hInstance, null());
+        let hwnd =
+            CreateWindowExW(0, class.as_ptr(), null(), 0, 0, 0, 0, 0, null_mut(), null_mut(), wc.hInstance, null());
         if hwnd.is_null() {
             return;
         }
@@ -249,7 +250,7 @@ unsafe fn icon(high: bool) -> HICON {
 /// Icono con el porcentaje, legible en barras claras y oscuras.
 unsafe fn number_icon(pct: u32, high: bool) -> HICON {
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) };
-    let color = match (high, light_taskbar()) {
+    let color = match (high, win::is_light("SystemUsesLightTheme")) {
         (true, false) => 0xF5B942,
         (true, true) => 0xB45309,
         (false, false) => 0xFFFFFF,
@@ -286,7 +287,8 @@ unsafe fn draw_number(text: &str, size: i32, color: u32) -> Option<(HBITMAP, Vec
             return None;
         }
         let face = wide("Segoe UI");
-        let font = CreateFontW(-size * 13 / 16, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, ANTIALIASED_QUALITY as u32, 0, face.as_ptr());
+        let font =
+            CreateFontW(-size * 13 / 16, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, ANTIALIASED_QUALITY as u32, 0, face.as_ptr());
         let old = (SelectObject(dc, bitmap), SelectObject(dc, font));
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, 0xFFFFFF);
@@ -312,17 +314,6 @@ unsafe fn draw_number(text: &str, size: i32, color: u32) -> Option<(HBITMAP, Vec
     }
 }
 
-fn light_taskbar() -> bool {
-    let (mut value, mut size) = (0u32, 4u32);
-    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-    let name = wide("SystemUsesLightTheme");
-    let out = &mut value as *mut u32 as *mut std::ffi::c_void;
-    let r = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, null_mut(), out, &mut size)
-    };
-    r == 0 && value == 1
-}
-
 unsafe fn notice(hwnd: HWND) {
     let Some((title, body)) = NOTICE.lock().unwrap().take() else { return };
     let mut d = data(hwnd);
@@ -341,19 +332,23 @@ unsafe fn menu(hwnd: HWND, at: WPARAM) {
     const MINI: usize = 5;
     let status = STATUS.lock().unwrap().clone().unwrap_or_default();
     let quick = match status.quick.as_str() {
-        "" => "Nada que liberar".to_owned(),
-        q => format!("Liberar {q}…"),
+        "" => t("Nada que liberar", "Nothing to free up").to_owned(),
+        q => tr!("Liberar {q}…" => "Free up {q}…"),
     };
     let chosen = unsafe {
         let menu = CreatePopupMenu();
         let add = |flags, id, text: &str| AppendMenuW(menu, flags, id, wide(text).as_ptr());
-        add(MF_STRING, OPEN, "Abrir RAM Saver");
+        add(MF_STRING, OPEN, t("Abrir RAM Saver", "Open RAM Saver"));
         add(if status.quick.is_empty() { MF_GRAYED } else { MF_STRING }, QUICK, &quick);
         add(MF_SEPARATOR, 0, "");
-        add(if status.alerts { MF_CHECKED } else { MF_STRING }, ALERTS, "Avisarme si la RAM se llena");
-        add(if status.mini { MF_CHECKED } else { MF_STRING }, MINI, "Mostrar el widget");
+        add(
+            if status.alerts { MF_CHECKED } else { MF_STRING },
+            ALERTS,
+            t("Avisarme si la RAM se llena", "Notify me if RAM fills up"),
+        );
+        add(if status.mini { MF_CHECKED } else { MF_STRING }, MINI, t("Mostrar el widget", "Show the widget"));
         add(MF_SEPARATOR, 0, "");
-        add(MF_STRING, QUIT, "Salir");
+        add(MF_STRING, QUIT, t("Salir", "Quit"));
         SetMenuDefaultItem(menu, OPEN as u32, 0);
         // Sin esto el menú no se cierra al hacer clic fuera.
         SetForegroundWindow(hwnd);
@@ -425,7 +420,10 @@ mod tests {
             assert!((0..size).all(|x| alpha(x, 0) < 40 && alpha(x, size - 1) < 40), "{size}");
             if std::env::var("SHOW").is_ok() {
                 for y in 0..size {
-                    println!("{}", (0..size).map(|x| [' ', '.', '+', '#'][alpha(x, y) as usize / 64]).collect::<String>());
+                    println!(
+                        "{}",
+                        (0..size).map(|x| [' ', '.', '+', '#'][alpha(x, y) as usize / 64]).collect::<String>()
+                    );
                 }
             }
         }

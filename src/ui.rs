@@ -3,20 +3,6 @@
 //! Un hilo lee el sistema y envía instantáneas; las acciones corren en su propio
 //! hilo. La interfaz nunca espera a Windows.
 
-use crate::{
-    clock,
-    game,
-    journal::{self, Kind, Origin},
-    rules::{self, Action},
-    history::{self, DAY, History, Recorder, Sample},
-    settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, GAME_MODE, MINI, SAVE_HISTORY, TRAY_HINT_SHOWN, TRAY_NUMBER},
-    mini,
-    store,
-    tray::{self, Alarm, Status},
-    treemap::{self, Rect},
-    update::{self, Release},
-    verdict,
-};
 use crate::engine::{
     actions::{self, Level, Outcome},
     analyze::{Analyzer, App, Fix, MB, Severity, Snapshot, human},
@@ -24,13 +10,32 @@ use crate::engine::{
     icons, kb,
     kernel::{self, Section},
     memory::{self, ratio},
-    modules,
-    services,
+    modules, services,
     startup::{self, StartupItem},
     tabs::{self, Tab},
     win,
 };
-use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, VecModel};
+use crate::lang::{lookup, t, tr};
+use crate::{
+    clock, game,
+    history::{self, DAY, History, Recorder, Sample},
+    journal::{self, Kind, Origin},
+    lang, mini,
+    rules::{self, Action},
+    settings::{
+        ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, GAME_MODE, LANGUAGE, MINI, SAVE_HISTORY, THEME,
+        TRAY_HINT_SHOWN, TRAY_NUMBER,
+    },
+    store,
+    tray::{self, Alarm, Status},
+    treemap::{self, Rect},
+    update::{self, Release},
+    verdict,
+};
+use slint::{
+    CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer,
+    VecModel,
+};
 use std::{
     cell::RefCell,
     cmp::Reverse,
@@ -151,6 +156,8 @@ fn with(f: impl FnOnce(&mut State, &Logic)) {
 /// `hidden`: empieza solo con el icono de la bandeja.
 pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    select_language();
+    ui.global::<Theme>().set_light(light_theme());
     let (tx, rx) = mpsc::channel();
     let models = Models::default();
 
@@ -221,6 +228,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     std::thread::spawn(update_watch);
     if !hidden {
         ui.show()?;
+        Timer::single_shot(Duration::from_millis(1), follow_theme);
     }
     let result = slint::run_event_loop_until_quit();
     mini::show(None);
@@ -230,6 +238,29 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
 
 // ── Bandeja y ajustes ───────────────────────────────────────────────────
 
+fn select_language() {
+    // El español es el idioma del código: se elige con el texto vacío.
+    let _ = slint::select_bundled_translation(if lang::english() { "en" } else { "" });
+}
+
+pub fn light_theme() -> bool {
+    match THEME.get() {
+        1 => true,
+        2 => false,
+        _ => win::is_light("AppsUseLightTheme"),
+    }
+}
+
+/// Aplica el tema elegido; se repite en cada lectura por si cambia el de Windows.
+fn follow_theme() {
+    with(|s, _| {
+        if let Some(ui) = s.ui.upgrade() {
+            ui.global::<Theme>().set_light(light_theme());
+            win::set_title_bar("RAM Saver", light_theme());
+        }
+    });
+}
+
 fn show_settings(l: &Logic) {
     l.set_alerts(ALERTS.on());
     l.set_alert_limit(ALERT_LIMIT.get() as i32);
@@ -237,6 +268,8 @@ fn show_settings(l: &Logic) {
     l.set_game_mode(GAME_MODE.on());
     l.set_tray_number(TRAY_NUMBER.on());
     l.set_mini(MINI.on());
+    l.set_theme(THEME.get() as i32);
+    l.set_language(LANGUAGE.get() as i32);
     l.set_save_history(SAVE_HISTORY.on());
     l.set_check_updates(CHECK_UPDATES.on());
     l.set_version(env!("CARGO_PKG_VERSION").into());
@@ -264,8 +297,12 @@ fn close_requested() -> CloseRequestResponse {
     if !TRAY_HINT_SHOWN.on() {
         TRAY_HINT_SHOWN.set(1);
         tray::notify(
-            "RAM Saver sigue aquí".into(),
-            "Te avisará si la RAM se llena. Para salir del todo: clic derecho en el icono y Salir.".into(),
+            t("RAM Saver sigue aquí", "RAM Saver is still here").into(),
+            t(
+                "Te avisará si la RAM se llena. Para salir del todo: clic derecho en el icono y Salir.",
+                "It will notify you if RAM fills up. To quit completely: right-click the icon and choose Quit.",
+            )
+            .into(),
         );
     }
     CloseRequestResponse::HideWindow
@@ -310,25 +347,28 @@ fn show_window(page: Option<i32>) {
         let _ = s.refresh.send(());
     });
     // La ventana se crea de nuevo al mostrarla: se trae al frente cuando ya existe.
-    Timer::single_shot(Duration::from_millis(60), || win::bring_to_front("RAM Saver"));
+    Timer::single_shot(Duration::from_millis(60), || {
+        follow_theme();
+        win::bring_to_front("RAM Saver");
+    });
 }
 
 /// Texto del aviso: cuánto queda, quién gasta más y qué se puede hacer.
 fn alert_text(s: &Snapshot) -> (String, String) {
-    let mut body = format!("Quedan {} libres.", human(s.memory.available));
+    let mut body = tr!("Quedan {} libres." => "{} free.", human(s.memory.available));
     if let Some(top) = s.apps.iter().find(|a| !a.windows) {
-        body += &format!(" Lo que más gasta: {} ({}).", top.name, human(top.private));
+        body += &tr!(" Lo que más gasta: {} ({})." => " Top user: {} ({}).", top.name, human(top.private));
     }
     let quick: u64 = s.quick_wins().map(|a| a.private).sum();
     if quick > 0 {
-        body += &format!(" Puedes liberar {} sin riesgo.", human(quick));
+        body += &tr!(" Puedes liberar {} sin riesgo." => " You can safely free up {}.", human(quick));
     }
-    (format!("RAM al {:.0} %", s.memory.used_pct()), body)
+    (tr!("RAM al {:.0} %" => "RAM at {:.0} %", s.memory.used_pct()), body)
 }
 
 fn tray_status(m: &memory::MemoryStatus, quick: u64) -> Status {
     Status {
-        tip: format!("RAM Saver\n{:.0} % en uso · quedan {}", m.used_pct(), human(m.available)),
+        tip: tr!("RAM Saver\n{:.0} % en uso · quedan {}" => "RAM Saver\n{:.0} % in use · {} left", m.used_pct(), human(m.available)),
         high: ALERTS.on() && m.used_pct() >= ALERT_LIMIT.get() as f32,
         quick: if quick > 0 { human(quick) } else { String::new() },
         alerts: ALERTS.on(),
@@ -409,12 +449,15 @@ fn sampler(rx: mpsc::Receiver<()>) {
         }
         let reading = MINI.on().then(|| mini::Reading {
             pct: now.used_pct(),
-            free: format!("{} libres", human(now.available)),
+            free: tr!("{} libres" => "{} free", human(now.available)),
             high: ALERTS.on() && now.used_pct() >= ALERT_LIMIT.get() as f32,
             recent: history.iter().rev().take(60).rev().copied().collect(),
             hidden: win::is_fullscreen(),
         });
-        let _ = slint::invoke_from_event_loop(move || mini::show(reading));
+        let _ = slint::invoke_from_event_loop(move || {
+            follow_theme();
+            mini::show(reading);
+        });
         recorder.add(clock::now(), now.used_pct(), &apps);
         tray::update(tray_status(&now, quick));
         tick = tick.wrapping_add(1);
@@ -459,7 +502,7 @@ fn game_ended(apps: Vec<App>, over: bool) {
                 s.render_game(l);
                 if let Some(o) = outcome {
                     if over {
-                        tray::notify("Fin de la partida".into(), o.message.clone());
+                        tray::notify(t("Fin de la partida", "Game over").into(), o.message.clone());
                     }
                     s.toast(l, &o);
                 }
@@ -472,9 +515,12 @@ fn apply_rule(rule: rules::Rule, app: App) {
     match rule.action {
         Action::None => {}
         Action::Warn => {
-            let idle = app.idle_secs.filter(|s| *s >= 60).map(|s| format!(" Sin usar desde hace {} min.", s / 60));
-            let body = format!("Regla: {}.{}", rule.describe().to_lowercase(), idle.unwrap_or_default());
-            tray::notify(format!("{} usa {}", app.name, human(app.private)), body);
+            let idle = app
+                .idle_secs
+                .filter(|s| *s >= 60)
+                .map(|s| tr!(" Sin usar desde hace {} min." => " Unused for {} min.", s / 60));
+            let body = tr!("Regla: {}.{}" => "Rule: {}.{}", rule.describe().to_lowercase(), idle.unwrap_or_default());
+            tray::notify(tr!("{} usa {}" => "{} uses {}", app.name, human(app.private)), body);
         }
         Action::Efficient => {
             let outcome = journal::note(&app.name, Some(&app), Origin::Rule, actions::set_efficiency(&app, true));
@@ -484,8 +530,16 @@ fn apply_rule(rule: rules::Rule, app: App) {
         }
         Action::Close => {
             let outcome = actions::close(&app, false, Origin::Rule);
-            let title = if outcome.ok { "Regla aplicada" } else { "No se pudo aplicar una regla" };
-            let hint = if outcome.ok { " Puedes reabrirlo en Historial > Acciones." } else { "" };
+            let title = if outcome.ok {
+                t("Regla aplicada", "Rule applied")
+            } else {
+                t("No se pudo aplicar una regla", "A rule couldn't be applied")
+            };
+            let hint = if outcome.ok {
+                t(" Puedes reabrirlo en Historial > Acciones.", " You can reopen it in History > Actions.")
+            } else {
+                ""
+            };
             tray::notify(title.into(), outcome.message + hint);
         }
     }
@@ -556,12 +610,24 @@ impl State {
         let m = &s.memory;
         let pct = m.used_pct();
         let available = human(m.available);
-        let using = format!("{} de {} en uso.", human(m.used()), human(m.total));
+        let using = tr!("{} de {} en uso." => "{} of {} in use.", human(m.used()), human(m.total));
         let (headline, advice) = match pct {
-            p if p < 60.0 => ("Tu PC va holgado", format!("Quedan {available} disponibles. No necesitas cerrar nada.")),
-            p if p < 78.0 => ("Uso normal", format!("Quedan {available} disponibles para lo que abras.")),
-            p if p < 88.0 => ("Empieza a ir justo", format!("Quedan {available}. Cerrar algo te dará margen.")),
-            _ => ("La RAM está casi llena", format!("Solo quedan {available}. Cierra algo para que el PC no vaya lento.")),
+            p if p < 60.0 => (
+                t("Tu PC va holgado", "Your PC has room to spare"),
+                tr!("Quedan {available} disponibles. No necesitas cerrar nada." => "{available} available. You don't need to close anything."),
+            ),
+            p if p < 78.0 => (
+                t("Uso normal", "Normal usage"),
+                tr!("Quedan {available} disponibles para lo que abras." => "{available} available for whatever you open."),
+            ),
+            p if p < 88.0 => (
+                t("Empieza a ir justo", "Getting tight"),
+                tr!("Quedan {available}. Cerrar algo te dará margen." => "{available} left. Closing something will give you headroom."),
+            ),
+            _ => (
+                t("La RAM está casi llena", "RAM is almost full"),
+                tr!("Solo quedan {available}. Cierra algo para que el PC no vaya lento." => "Only {available} left. Close something so the PC doesn't slow down."),
+            ),
         };
         let quick: Vec<&App> = s.quick_wins().collect();
         let r = |b| ratio(b, m.total);
@@ -582,13 +648,13 @@ impl State {
             free_ratio: r(free),
             quick_bytes: human(quick.iter().map(|a| a.private).sum()).into(),
             quick_count: quick.len() as i32,
-            commit: format!(
-                "Reservado por los programas: {} de {} (RAM + archivo de paginación).",
+            commit: tr!(
+                "Reservado por los programas: {} de {} (RAM + archivo de paginación)." => "Reserved by programs: {} of {} (RAM + page file).",
                 human(m.commit),
                 human(m.commit_limit)
             )
             .into(),
-            kernel: "Drivers, gráficos y archivos. Ver desglose".into(),
+            kernel: t("Drivers, gráficos y archivos. Ver desglose", "Drivers, graphics and files. See breakdown").into(),
         });
         let me = std::process::id();
         let own = s.apps.iter().flat_map(|a| &a.members).find(|m| m.target.pid == me);
@@ -606,11 +672,11 @@ impl State {
             detail: i.detail.as_str().into(),
             fix: i.fix as i32,
             action: match i.fix {
-                Fix::CloseSafe => "Cerrar",
-                Fix::Review => "Revisar",
-                Fix::ForceClose => "Forzar cierre",
-                Fix::OpenLocation => "Ver archivo",
-                Fix::GoOptimize => "Optimizar",
+                Fix::CloseSafe => t("Cerrar", "Close"),
+                Fix::Review => t("Revisar", "Review"),
+                Fix::ForceClose => t("Forzar cierre", "Force close"),
+                Fix::OpenLocation => t("Ver archivo", "Show file"),
+                Fix::GoOptimize => t("Optimizar", "Optimize"),
                 Fix::None => "",
             }
             .into(),
@@ -649,9 +715,9 @@ impl State {
         let max = apps.iter().map(|a| a.private).max().unwrap_or(1);
 
         let sections = [
-            (Safety::Safe, 1, "Puedes cerrarlos sin problema"),
-            (Safety::Caution, 2, "Revísalos antes de cerrarlos"),
-            (Safety::Protected, 3, "No los cierres"),
+            (Safety::Safe, 1, t("Puedes cerrarlos sin problema", "You can close these safely")),
+            (Safety::Caution, 2, t("Revísalos antes de cerrarlos", "Check these before closing")),
+            (Safety::Protected, 3, t("No los cierres", "Don't close these")),
         ];
         let filter = l.get_filter();
         let mut rows = Vec::new();
@@ -699,10 +765,10 @@ impl State {
             mem: human(a.private).into(),
             cpu: format!("{:.1} %", a.cpu).into(),
             activity: match a.idle_secs {
-                _ if a.foreground => "Ahora".into(),
-                Some(s) if s < 60 => "Hace poco".into(),
-                Some(s) => format!("Hace {} min", s / 60).into(),
-                None if a.hwnds.is_empty() => "Sin ventana".into(),
+                _ if a.foreground => t("Ahora", "Now").into(),
+                Some(s) if s < 60 => t("Hace poco", "Recently").into(),
+                Some(s) => tr!("Hace {} min" => "{} min ago", s / 60).into(),
+                None if a.hwnds.is_empty() => t("Sin ventana", "No window").into(),
                 None => "—".into(),
             },
             path: if a.path.starts_with('\\') { "" } else { a.path.as_str() }.into(),
@@ -747,7 +813,7 @@ impl State {
                 hist_points(&samples, start, length, |s| mb(s) as f32 / max as f32, |s| human(mb(s) as u64 * MB));
             let day: Vec<(u32, u32)> = of(clock::now() - DAY).iter().map(|s| (s.minute, mb(s))).collect();
             let leak = history::slow_leak(&day);
-            Some((points, format!("Máximo {}", human(max as u64 * MB)), leak))
+            Some((points, tr!("Máximo {}" => "Peak {}", human(max as u64 * MB)), leak))
         });
         let (points, max, leak) = match drawn.flatten() {
             Some((points, max, leak)) => (ModelRc::new(VecModel::from(points)), max, leak),
@@ -755,7 +821,7 @@ impl State {
         };
         let leak = leak.map(|(mb, minutes)| {
             let (size, time) = (human(mb as u64 * MB), clock::span(minutes));
-            format!("Posible fuga: creció {size} en {time} sin soltarlos. Reiniciar el programa los recupera.")
+            tr!("Posible fuga: creció {size} en {time} sin soltarlos. Reiniciar el programa los recupera." => "Possible leak: it grew {size} in {time} without releasing it. Restarting the program gets it back.")
         });
         l.set_app_points(points);
         l.set_app_max(max.into());
@@ -835,9 +901,21 @@ impl State {
             };
             if group >= 2 {
                 let (name, what) = match group {
-                    2 => ("Núcleo y compartida", "Drivers, gráficos y archivos. Clic para ver el desglose."),
-                    3 => ("Caché", "Archivos recientes. Windows la cede al instante si hace falta."),
-                    _ => ("Libre", "Sin usar ahora mismo."),
+                    2 => (
+                        t("Núcleo y compartida", "Kernel and shared"),
+                        t(
+                            "Drivers, gráficos y archivos. Clic para ver el desglose.",
+                            "Drivers, graphics and files. Click for the breakdown.",
+                        ),
+                    ),
+                    3 => (
+                        t("Caché", "Cache"),
+                        t(
+                            "Archivos recientes. Windows la cede al instante si hace falta.",
+                            "Recent files. Windows releases it instantly when needed.",
+                        ),
+                    ),
+                    _ => (t("Libre", "Free"), t("Sin usar ahora mismo.", "Not in use right now.")),
                 };
                 cells.push(cell(area, "", name.into(), bytes, what, Image::default()));
                 continue;
@@ -854,8 +932,15 @@ impl State {
                 cells.push(cell(*r, &a.key, a.name.clone(), a.private, &a.what, self.icon(&a.path)));
             }
             if let (true, Some(r)) = (rest > 0, rects.last()) {
-                let name = format!("Otros {}", small.len());
-                cells.push(cell(*r, "", name, rest, "Programas pequeños, juntos en un bloque.", Image::default()));
+                let name = tr!("Otros {}" => "{} others", small.len());
+                cells.push(cell(
+                    *r,
+                    "",
+                    name,
+                    rest,
+                    t("Programas pequeños, juntos en un bloque.", "Small programs, grouped in one block."),
+                    Image::default(),
+                ));
             }
         }
         sync(&self.models.map, cells);
@@ -872,15 +957,22 @@ impl State {
         l.set_need_why(v.why.into());
         l.set_need_how(v.how.into());
         let bands = verdict::BANDS.iter().zip(v.bands);
-        sync(&self.models.bands, bands.map(|(b, x)| HistTick { x, y: 0.0, label: b.1.into() }).collect());
-        l.set_slots_note(if board.max_mb > 0 { format!("Admite hasta {} GB", board.max_mb / 1024) } else { String::new() }.into());
+        sync(&self.models.bands, bands.map(|(b, x)| HistTick { x, y: 0.0, label: lookup(b.1).into() }).collect());
+        l.set_slots_note(
+            if board.max_mb > 0 {
+                tr!("Admite hasta {} GB" => "Supports up to {} GB", board.max_mb / 1024)
+            } else {
+                String::new()
+            }
+            .into(),
+        );
         let slots = board.slots.iter().map(|s| SlotRow {
             label: s.label.as_str().into(),
             size: if s.mb > 0 { format!("{} GB", s.mb as f32 / 1024.0) } else { String::new() }.into(),
             what: match (s.kind, s.speed) {
-                ("", _) => "Memoria".into(),
+                ("", _) => t("Memoria", "Memory").into(),
                 (kind, 0) => kind.into(),
-                (kind, speed) => format!("{kind} a {speed} MT/s").into(),
+                (kind, speed) => tr!("{kind} a {speed} MT/s" => "{kind} at {speed} MT/s").into(),
             },
             part: [s.maker.as_str(), s.part.as_str()].join(" ").trim().into(),
             free: s.mb == 0,
@@ -892,19 +984,21 @@ impl State {
         let all = journal::entries();
         let month = clock::now().saturating_sub(30 * DAY);
         let freed: u64 = all.iter().filter(|e| e.minute >= month).map(|e| e.mb as u64 * MB).sum();
-        l.set_log_freed(format!("{} recuperados en los últimos 30 días.", human(freed)).into());
+        l.set_log_freed(
+            tr!("{} recuperados en los últimos 30 días." => "{} recovered in the last 30 days.", human(freed)).into(),
+        );
         let rows = all.iter().take(100).map(|e| LogRow {
             name: e.name.as_str().into(),
             sub: match (e.kind, e.ok) {
-                (Kind::Close, true) => format!("{} · Cerrado", clock::moment(e.minute)),
+                (Kind::Close, true) => tr!("{} · Cerrado" => "{} · Closed", clock::moment(e.minute)),
                 _ => format!("{} · {}", clock::moment(e.minute), e.message),
             }
             .into(),
             value: if e.mb > 0 { human(e.mb as u64 * MB).into() } else { SharedString::new() },
             origin: match e.origin {
                 Origin::User => "",
-                Origin::Rule => "Regla",
-                Origin::Game => "Modo juego",
+                Origin::Rule => t("Regla", "Rule"),
+                Origin::Game => t("Modo juego", "Game mode"),
             }
             .into(),
             ok: e.ok,
@@ -954,7 +1048,7 @@ impl State {
         });
         sync(&self.models.hist_peaks, peaks.collect());
         let rows = episodes.iter().rev().take(8).map(|e| {
-            let when = format!("{}, durante {}", clock::moment(e.start), clock::span(e.minutes));
+            let when = tr!("{}, durante {}" => "{}, for {}", clock::moment(e.start), clock::span(e.minutes));
             let (i, name) = match e.top {
                 Some((i, mb)) => (i, format!("{} ({})", h.app_name(i), size(mb))),
                 None => (u16::MAX, "RAM llena".into()),
@@ -979,7 +1073,13 @@ impl State {
 
     fn set_rule(&mut self, l: &Logic, rule: rules::Rule) {
         if let Err(e) = rules::set(rule) {
-            self.toast(l, &Outcome { ok: false, message: format!("No se pudo guardar la regla: {e}") });
+            self.toast(
+                l,
+                &Outcome {
+                    ok: false,
+                    message: tr!("No se pudo guardar la regla: {e}" => "Couldn't save the rule: {e}"),
+                },
+            );
         }
         self.render_rules();
         self.render_detail(l);
@@ -994,11 +1094,20 @@ impl State {
         let held = game::held();
         l.set_game_held(held.is_some_and(|n| n > 0));
         let what = match held {
-            None => "Preparando los programas…".into(),
-            Some(0) => "Nada que cerrar ni frenar.".into(),
-            Some(n) => format!("{} hasta que termines.", plural(n, "programa en pausa", "programas en pausa")),
+            None => t("Preparando los programas…", "Preparing programs…").into(),
+            Some(0) => t("Nada que cerrar ni frenar.", "Nothing to close or slow down.").into(),
+            Some(n) => {
+                tr!("{} hasta que termines." => "{} until you finish.", plural(n, t("programa en pausa", "program paused"), t("programas en pausa", "programs paused")))
+            }
         };
-        l.set_game_now(if self.playing.is_empty() { String::new() } else { format!("Jugando a {}. {what}", self.playing) }.into());
+        l.set_game_now(
+            if self.playing.is_empty() {
+                String::new()
+            } else {
+                tr!("Jugando a {}. {what}" => "Playing {}. {what}", self.playing)
+            }
+            .into(),
+        );
     }
 
     /// Programas abiertos que se pueden elegir, más los ya elegidos aunque estén cerrados.
@@ -1023,7 +1132,7 @@ impl State {
         picks.extend(closed.map(|p| PickRow {
             key: p.key.as_str().into(),
             name: p.name.as_str().into(),
-            what: "Ahora está cerrado.".into(),
+            what: t("Ahora está cerrado.", "It's closed right now.").into(),
             mem: SharedString::new(),
             checked: true,
             icon: self.icon(&p.path),
@@ -1031,11 +1140,29 @@ impl State {
         picks.sort_by_key(|p| !p.checked);
         self.models.picks.set_vec(picks);
         let (title, body) = match list {
-            game::List::Close => ("Cerrar al jugar", "Si alguno pregunta por guardar, se quedará abierto. Al salir del juego se reabren."),
-            game::List::Slow => ("Frenar al jugar", "Siguen abiertos, pero ceden su RAM y su CPU al juego."),
-            game::List::Games => ("Añadir juegos", "Abre antes el juego para que aparezca en la lista."),
+            game::List::Close => (
+                t("Cerrar al jugar", "Close while gaming"),
+                t(
+                    "Si alguno pregunta por guardar, se quedará abierto. Al salir del juego se reabren.",
+                    "If one asks to save, it stays open. They reopen when you quit the game.",
+                ),
+            ),
+            game::List::Slow => (
+                t("Frenar al jugar", "Slow down while gaming"),
+                t(
+                    "Siguen abiertos, pero ceden su RAM y su CPU al juego.",
+                    "They stay open but give their RAM and CPU to the game.",
+                ),
+            ),
+            game::List::Games => (
+                t("Añadir juegos", "Add games"),
+                t(
+                    "Abre antes el juego para que aparezca en la lista.",
+                    "Open the game first so it shows up in the list.",
+                ),
+            ),
         };
-        self.ask(l, Pending::GameList(list), title.into(), body.into(), "Guardar", false);
+        self.ask(l, Pending::GameList(list), title.into(), body.into(), t("Guardar", "Save"), false);
     }
 
     fn save_game_list(&mut self, l: &Logic, list: game::List) {
@@ -1050,7 +1177,7 @@ impl State {
             name: p.name.into(),
         });
         if let Err(e) = game::set_picks(list, chosen.collect()) {
-            self.toast(l, &Outcome { ok: false, message: format!("No se pudo guardar: {e}") });
+            self.toast(l, &Outcome { ok: false, message: tr!("No se pudo guardar: {e}" => "Couldn't save: {e}") });
         }
         self.render_game(l);
     }
@@ -1141,28 +1268,43 @@ impl State {
 
         let mut rows = Vec::new();
         let title = match self.tabs.len() {
-            0 if self.tabs_read.is_none() => "Leyendo pestañas…".into(),
-            0 => "No se ve ninguna pestaña".into(),
-            n => format!("Pestañas ({n})"),
+            0 if self.tabs_read.is_none() => t("Leyendo pestañas…", "Reading tabs…").into(),
+            0 => t("No se ve ninguna pestaña", "No tabs visible").into(),
+            n => tr!("Pestañas ({n})" => "Tabs ({n})"),
         };
         rows.push(row(0, String::new(), &title, if in_tabs > 0 { human(in_tabs) } else { String::new() }));
-        for t in &self.tabs {
-            rows.push(row(1, t.id.clone(), &t.title, t.memory.map_or("sin medir".into(), human)));
+        for tab in &self.tabs {
+            rows.push(row(
+                1,
+                tab.id.clone(),
+                &tab.title,
+                tab.memory.map_or(t("sin medir", "not measured").into(), human),
+            ));
         }
         if !extensions.is_empty() {
-            let title = format!("Extensiones ({})", extensions.len());
+            let title = tr!("Extensiones ({})" => "Extensions ({})", extensions.len());
             rows.push(row(0, String::new(), &title, human(sum(EXTENSION))));
             for (i, m) in extensions.iter().enumerate() {
-                rows.push(row(2, extension_id(m.target), &format!("Extensión {}", i + 1), human(m.target.private)));
+                rows.push(row(
+                    2,
+                    extension_id(m.target),
+                    &tr!("Extensión {}" => "Extension {}", i + 1),
+                    human(m.target.private),
+                ));
             }
         }
         // Las pestañas ya están dentro de los procesos web: se muestra solo la diferencia.
         let web = sum(WEB).saturating_sub(in_tabs);
         let engine = app.private.saturating_sub(sum(WEB) + sum(EXTENSION));
-        rows.push(row(0, String::new(), "Lo que necesita el navegador", human(web + engine)));
-        rows.push(row(3, String::new(), "Motor, gráficos y red", human(engine)));
+        rows.push(row(
+            0,
+            String::new(),
+            t("Lo que necesita el navegador", "What the browser needs"),
+            human(web + engine),
+        ));
+        rows.push(row(3, String::new(), t("Motor, gráficos y red", "Engine, graphics and network"), human(engine)));
         if web > 0 {
-            rows.push(row(3, String::new(), "Páginas sin medir y otros", human(web)));
+            rows.push(row(3, String::new(), t("Páginas sin medir y otros", "Unmeasured pages and others"), human(web)));
         }
 
         l.set_parts_selected(self.checked.len() as i32);
@@ -1181,8 +1323,10 @@ impl State {
             .collect();
         self.run_then(
             l,
-            "Cerrando lo que elegiste…".into(),
-            move || journal::note(&app.name, Some(&app), Origin::User, tabs::close_selected(&all, &chosen, &extensions)),
+            t("Cerrando lo que elegiste…", "Closing what you chose…").into(),
+            move || {
+                journal::note(&app.name, Some(&app), Origin::User, tabs::close_selected(&all, &chosen, &extensions))
+            },
             |s, _| {
                 s.checked.clear();
                 s.refresh_tabs(true);
@@ -1195,18 +1339,25 @@ impl State {
         let rows = self.startup.iter().map(|s| {
             let exe = s.exe.rsplit('\\').next().unwrap_or_default();
             let name = s.id.trim_end_matches(".lnk").trim_start_matches("electron.app.").trim();
-            let running = self.snapshot.apps.iter().find(|a| {
-                a.path.eq_ignore_ascii_case(&s.exe) || (!a.windows && a.name.eq_ignore_ascii_case(name))
-            });
+            let running = self
+                .snapshot
+                .apps
+                .iter()
+                .find(|a| a.path.eq_ignore_ascii_case(&s.exe) || (!a.windows && a.name.eq_ignore_ascii_case(name)));
             let what = match (kb::find(exe), running) {
-                (Some(k), _) => k.what,
+                (Some(k), _) => lookup(k.what),
                 (None, Some(a)) => a.what.as_str(),
                 _ => s.exe.as_str(),
             };
             StartupRow {
                 name: name.into(),
-                sub: if s.machine { format!("Todos los usuarios · {what}") } else { what.to_owned() }.into(),
-                mem: running.map_or(String::new(), |a| format!("usa {} ahora", human(a.private))).into(),
+                sub: if s.machine {
+                    tr!("Todos los usuarios · {what}" => "All users · {what}")
+                } else {
+                    what.to_owned()
+                }
+                .into(),
+                mem: running.map_or(String::new(), |a| tr!("usa {} ahora" => "using {} now", human(a.private))).into(),
                 enabled: s.enabled,
                 icon: self.icon(running.map_or(&s.exe, |a| &a.path)),
             }
@@ -1219,8 +1370,8 @@ impl State {
             let info = &kb::OPTIONAL_SERVICES[s.info];
             ServiceRow {
                 name: info.name.into(),
-                title: info.title.into(),
-                what: info.what.into(),
+                title: lookup(info.title).into(),
+                what: lookup(info.what).into(),
                 mem: s.private.map_or(String::new(), human).into(),
             }
         });
@@ -1298,23 +1449,33 @@ impl State {
             return;
         }
         let (title, verb) = if force {
-            (format!("¿Forzar el cierre de {}?", app.name), "Forzar cierre")
+            (tr!("¿Forzar el cierre de {}?" => "Force close {}?", app.name), t("Forzar cierre", "Force close"))
         } else {
-            (format!("¿Cerrar {}?", app.name), "Cerrar")
+            (tr!("¿Cerrar {}?" => "Close {}?", app.name), t("Cerrar", "Close"))
         };
         let body = if force {
-            "Se cerrará al instante y perderás lo que no hayas guardado.".to_owned()
+            t(
+                "Se cerrará al instante y perderás lo que no hayas guardado.",
+                "It will close instantly and you'll lose anything unsaved.",
+            )
+            .to_owned()
         } else if app.hwnds.is_empty() {
-            format!("{} No tiene ventana, así que se detendrá directamente.", app.reason)
+            tr!("{} No tiene ventana, así que se detendrá directamente." => "{} It has no window, so it will be stopped directly.", app.reason)
         } else {
-            format!("{} Si el programa te pregunta si quieres guardar, esperaremos tu respuesta.", app.reason)
+            tr!("{} Si el programa te pregunta si quieres guardar, esperaremos tu respuesta." => "{} If the program asks whether to save, we'll wait for your answer.", app.reason)
         };
-        let body = if app.keep { format!("Lo marcaste como «nunca cerrar». {body}") } else { body };
+        let body = if app.keep {
+            tr!("Lo marcaste como «nunca cerrar». {body}" => "You marked it as “never close”. {body}")
+        } else {
+            body
+        };
         self.ask(l, Pending::Close { key: key.into(), force }, title, body, verb, force);
     }
 
     fn start_close(&self, l: &Logic, app: App, force: bool) {
-        self.run(l, format!("Cerrando {}…", app.name), move || actions::close(&app, force, Origin::User));
+        self.run(l, tr!("Cerrando {}…" => "Closing {}…", app.name), move || {
+            actions::close(&app, force, Origin::User)
+        });
     }
 
     /// Abre la ficha de un programa en su página.
@@ -1366,6 +1527,23 @@ fn connect(l: &Logic) {
         with(|s, l| {
             TRAY_NUMBER.set(!TRAY_NUMBER.on() as u32);
             show_settings(l);
+            let _ = s.refresh.send(());
+        });
+    });
+    l.on_set_theme(|choice| {
+        THEME.set(choice as u32);
+        with(|_, l| show_settings(l));
+        follow_theme();
+    });
+    l.on_set_language(|choice| {
+        LANGUAGE.set(choice as u32);
+        select_language();
+        with(|s, l| {
+            show_settings(l);
+            // Los textos que ya se calcularon están en el otro idioma.
+            s.kernel_read = None;
+            s.kernel.clear();
+            s.hist_drawn = 0;
             let _ = s.refresh.send(());
         });
     });
@@ -1435,8 +1613,18 @@ fn connect(l: &Logic) {
     });
     l.on_clear_log(|| {
         with(|s, l| {
-            let body = "Ya no podrás reabrir desde aquí lo que se cerró. No se puede deshacer.";
-            s.ask(l, Pending::ClearLog, "¿Borrar el registro?".into(), body.into(), "Borrar", true);
+            let body = t(
+                "Ya no podrás reabrir desde aquí lo que se cerró. No se puede deshacer.",
+                "You won't be able to reopen closed programs from here. This can't be undone.",
+            );
+            s.ask(
+                l,
+                Pending::ClearLog,
+                t("¿Borrar el registro?", "Clear the log?").into(),
+                body.into(),
+                t("Borrar", "Clear"),
+                true,
+            );
         });
     });
     l.on_map_resized(|w, h| {
@@ -1449,12 +1637,24 @@ fn connect(l: &Logic) {
         });
     });
     l.on_reopen(|name, target| {
-        with(|s, l| s.run(l, format!("Abriendo {name}…"), move || actions::launch(&name, &target)));
+        with(|s, l| {
+            s.run(l, tr!("Abriendo {name}…" => "Opening {name}…"), move || actions::launch(&name, &target))
+        });
     });
     l.on_clear_history(|| {
         with(|s, l| {
-            let body = "Se borrará todo lo guardado. No se puede deshacer.";
-            s.ask(l, Pending::ClearHistory, "¿Borrar el historial?".into(), body.into(), "Borrar", true);
+            let body = t(
+                "Se borrará todo lo guardado. No se puede deshacer.",
+                "Everything saved will be deleted. This can't be undone.",
+            );
+            s.ask(
+                l,
+                Pending::ClearHistory,
+                t("¿Borrar el historial?", "Clear the history?").into(),
+                body.into(),
+                t("Borrar", "Clear"),
+                true,
+            );
         });
     });
     l.on_chart(|points, w, h, area| chart(&points, w, h, area));
@@ -1485,10 +1685,10 @@ fn connect(l: &Logic) {
             let pid = pid as u32;
             let Some(app) = s.snapshot.app(&s.selected) else { return };
             let Some(m) = app.members.iter().find(|m| m.target.pid == pid) else { return };
-            let title = format!("¿Finalizar «{}»?", m.label);
-            let body = format!("Es solo una parte de {}. El resto seguirá abierto, aunque podría fallar.", app.name);
+            let title = tr!("¿Finalizar «{}»?" => "End “{}”?", m.label);
+            let body = tr!("Es solo una parte de {}. El resto seguirá abierto, aunque podría fallar." => "It's only one part of {}. The rest will stay open, though it might fail.", app.name);
             let pending = Pending::EndProcess { key: app.key.clone(), pid };
-            s.ask(l, pending, title, body, "Finalizar", true);
+            s.ask(l, pending, title, body, t("Finalizar", "End"), true);
         });
     });
     l.on_toggle_part(|i| {
@@ -1508,16 +1708,22 @@ fn connect(l: &Logic) {
             let mut what = Vec::new();
             let mut body = String::new();
             if pages > 0 {
-                what.push(plural(pages, "pestaña", "pestañas"));
-                body += "Perderás lo que estés escribiendo en ellas. Puedes recuperarlas con Ctrl+Shift+T. ";
+                what.push(plural(pages, t("pestaña", "tab"), t("pestañas", "tabs")));
+                body += t(
+                    "Perderás lo que estés escribiendo en ellas. Puedes recuperarlas con Ctrl+Shift+T. ",
+                    "You'll lose anything you're typing in them. You can get them back with Ctrl+Shift+T. ",
+                );
             }
             if extensions > 0 {
-                what.push(plural(extensions, "extensión", "extensiones"));
-                body += "Las extensiones dejarán de funcionar hasta que las recargues o reinicies el navegador.";
+                what.push(plural(extensions, t("extensión", "extension"), t("extensiones", "extensions")));
+                body += t(
+                    "Las extensiones dejarán de funcionar hasta que las recargues o reinicies el navegador.",
+                    "Extensions will stop working until you reload them or restart the browser.",
+                );
             }
             if !what.is_empty() {
-                let title = format!("¿Cerrar {}?", what.join(" y "));
-                s.ask(l, Pending::Parts, title, body.trim().into(), "Cerrar", false);
+                let title = tr!("¿Cerrar {}?" => "Close {}?", what.join(t(" y ", " and ")));
+                s.ask(l, Pending::Parts, title, body.trim().into(), t("Cerrar", "Close"), false);
             }
         });
     });
@@ -1527,7 +1733,7 @@ fn connect(l: &Logic) {
             let on = !s.efficient.contains(&app.key);
             let key = app.key.clone();
             let job = move || journal::note(&app.name, Some(&app), Origin::User, actions::set_efficiency(&app, on));
-            s.run_then(l, "Aplicando…".into(), job, move |s, ok| {
+            s.run_then(l, t("Aplicando…", "Applying…").into(), job, move |s, ok| {
                 if ok && on {
                     s.efficient.insert(key);
                 } else if ok {
@@ -1572,8 +1778,18 @@ fn connect(l: &Logic) {
                 .collect();
             s.models.picks.set_vec(picks);
             s.render_pick_total(l);
-            let body = "Están en segundo plano y Windows no los necesita. Desmarca los que quieras conservar.";
-            s.ask(l, Pending::QuickFix, "Cerrar lo que no estás usando".into(), body.into(), "Liberar", false);
+            let body = t(
+                "Están en segundo plano y Windows no los necesita. Desmarca los que quieras conservar.",
+                "They're in the background and Windows doesn't need them. Uncheck the ones you want to keep.",
+            );
+            s.ask(
+                l,
+                Pending::QuickFix,
+                t("Cerrar lo que no estás usando", "Close what you're not using").into(),
+                body.into(),
+                t("Liberar", "Free up"),
+                false,
+            );
         });
     });
     l.on_toggle_pick(|i| {
@@ -1596,17 +1812,28 @@ fn connect(l: &Logic) {
                 }
                 Some(Pending::EndProcess { key, pid }) => {
                     if let Some(app) = s.snapshot.app(&key).cloned() {
-                        s.run(l, "Finalizando…".into(), move || actions::end_process(&app, pid));
+                        s.run(l, t("Finalizando…", "Ending…").into(), move || actions::end_process(&app, pid));
                     }
                 }
                 Some(Pending::QuickFix) => {
                     let apps = s.picked();
-                    s.run(l, format!("Cerrando {} programas…", apps.len()), move || actions::close_many(&apps, Origin::User));
+                    s.run(l, tr!("Cerrando {} programas…" => "Closing {} programs…", apps.len()), move || {
+                        actions::close_many(&apps, Origin::User)
+                    });
                 }
                 Some(Pending::StopService(name)) => {
-                    s.run(l, "Deteniendo el servicio…".into(), move || match services::stop(&name) {
-                        Ok(()) => Outcome { ok: true, message: "Servicio detenido hasta el próximo reinicio.".into() },
-                        Err(message) => Outcome { ok: false, message },
+                    s.run(l, t("Deteniendo el servicio…", "Stopping the service…").into(), move || {
+                        match services::stop(&name) {
+                            Ok(()) => Outcome {
+                                ok: true,
+                                message: t(
+                                    "Servicio detenido hasta el próximo reinicio.",
+                                    "Service stopped until the next restart.",
+                                )
+                                .into(),
+                            },
+                            Err(message) => Outcome { ok: false, message },
+                        }
                     });
                 }
                 Some(Pending::ClearHistory) => {
@@ -1627,8 +1854,13 @@ fn connect(l: &Logic) {
         with(|s, l| {
             let level = [Level::Gentle, Level::Deep, Level::Full][level.clamp(0, 2) as usize];
             let apps = s.snapshot.apps.clone();
-            s.run(l, "Optimizando la memoria…".into(), move || {
-                journal::note("Optimizar la memoria", None, Origin::User, actions::optimize(level, &apps))
+            s.run(l, t("Optimizando la memoria…", "Optimizing memory…").into(), move || {
+                journal::note(
+                    t("Optimizar la memoria", "Optimize memory"),
+                    None,
+                    Origin::User,
+                    actions::optimize(level, &apps),
+                )
             });
         });
     });
@@ -1648,8 +1880,8 @@ fn connect(l: &Logic) {
     l.on_stop_service(|name| {
         with(|s, l| {
             let Some(info) = kb::OPTIONAL_SERVICES.iter().find(|o| name == o.name) else { return };
-            let title = format!("¿Detener {}?", info.title);
-            s.ask(l, Pending::StopService(name.into()), title, info.what.into(), "Detener", false);
+            let title = tr!("¿Detener {}?" => "Stop {}?", lookup(info.title));
+            s.ask(l, Pending::StopService(name.into()), title, lookup(info.what).into(), t("Detener", "Stop"), false);
         });
     });
     l.on_toggle_alerts(|| on_tray(tray::Event::ToggleAlerts));
@@ -1692,15 +1924,15 @@ fn connect(l: &Logic) {
             if !l.get_busy().is_empty() {
                 return;
             }
-            l.set_busy("Preguntando a GitHub…".into());
+            l.set_busy(t("Preguntando a GitHub…", "Asking GitHub…").into());
             std::thread::spawn(|| {
                 let found = update::check();
                 let _ = slint::invoke_from_event_loop(move || {
                     with(|s, l| {
                         l.set_busy(SharedString::new());
                         let outcome = match &found {
-                            Ok(Some(r)) => Outcome { ok: true, message: format!("Hay una versión nueva: {}.", r.version) },
-                            Ok(None) => Outcome { ok: true, message: "Ya tienes la última versión.".into() },
+                            Ok(Some(r)) => Outcome { ok: true, message: tr!("Hay una versión nueva: {}." => "A new version is available: {}.", r.version) },
+                            Ok(None) => Outcome { ok: true, message: t("Ya tienes la última versión.", "You already have the latest version.").into() },
                             Err(e) => Outcome { ok: false, message: e.clone() },
                         };
                         s.toast(l, &outcome);
@@ -1716,9 +1948,16 @@ fn connect(l: &Logic) {
     l.on_install_update(|| {
         with(|s, l| {
             let Some(release) = s.update.clone() else { return };
-            s.run(l, format!("Descargando la versión {}…", release.version), move || {
+            s.run(l, tr!("Descargando la versión {}…" => "Downloading version {}…", release.version), move || {
                 match update::download(&release).and_then(|setup| update::install(&setup)) {
-                    Ok(()) => Outcome { ok: true, message: "Instalando. RAM Saver se abrirá de nuevo solo.".into() },
+                    Ok(()) => Outcome {
+                        ok: true,
+                        message: t(
+                            "Instalando. RAM Saver se abrirá de nuevo solo.",
+                            "Installing. RAM Saver will reopen on its own.",
+                        )
+                        .into(),
+                    },
                     Err(message) => Outcome { ok: false, message },
                 }
             });

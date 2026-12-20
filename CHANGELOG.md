@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.15.0] - 2026-12-20
+
+### Añadido
+- Tema claro. Por defecto sigue al de Windows; en Ajustes se puede fijar claro u oscuro.
+- Interfaz en inglés, con avisos, menú de la bandeja y descripciones de programas incluidos. Sigue el idioma de Windows; quien ya usaba la app la conserva en español y puede cambiarlo en Ajustes.
+
 ## [0.14.0] - 2026-12-20
 
 ### Añadido

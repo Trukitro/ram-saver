@@ -4,6 +4,7 @@
 //! pregunta qué programa tiene el audio abierto y a qué nivel; nunca se abre el
 //! micrófono ni se escucha nada.
 
+use crate::lang::t;
 use std::collections::HashMap;
 use windows::{
     Win32::{
@@ -28,16 +29,25 @@ pub enum Audio {
 impl Audio {
     pub fn status(self) -> &'static str {
         match self {
-            Audio::Open => "Audio en uso, ahora en silencio.",
-            Audio::Playing => "Sonando ahora.",
-            Audio::Mic => "Usando el micrófono.",
+            Audio::Open => t("Audio en uso, ahora en silencio.", "Audio in use, silent right now."),
+            Audio::Playing => t("Sonando ahora.", "Playing now."),
+            Audio::Mic => t("Usando el micrófono.", "Using the microphone."),
         }
     }
     pub fn reason(self) -> &'static str {
         match self {
-            Audio::Open => "Tiene el audio en uso: puede ser una llamada en silencio. Al cerrarlo se cortará.",
-            Audio::Playing => "Está sonando ahora mismo. Al cerrarlo se cortará.",
-            Audio::Mic => "Está usando el micrófono: puedes estar en una llamada. Al cerrarlo se cortará.",
+            Audio::Open => t(
+                "Tiene el audio en uso: puede ser una llamada en silencio. Al cerrarlo se cortará.",
+                "It's using audio: it could be a silent call. Closing it will cut it off.",
+            ),
+            Audio::Playing => t(
+                "Está sonando ahora mismo. Al cerrarlo se cortará.",
+                "It's playing right now. Closing it will cut it off.",
+            ),
+            Audio::Mic => t(
+                "Está usando el micrófono: puedes estar en una llamada. Al cerrarlo se cortará.",
+                "It's using the microphone: you may be in a call. Closing it will cut it off.",
+            ),
         }
     }
 }

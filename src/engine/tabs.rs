@@ -9,6 +9,7 @@ use super::{
     analyze::{GB, MB, Target, human},
     process::class_name,
 };
+use crate::lang::{t, tr};
 use std::{
     collections::HashSet,
     thread::sleep,
@@ -198,7 +199,9 @@ fn press_close(uia: &IUIAutomation, tab: &IUIAutomationElement) -> Result<bool> 
 pub fn close_selected(all: &[Target], tabs: &[Tab], extensions: &[Target]) -> Outcome {
     let mut pending: Vec<&Tab> = tabs.iter().collect();
     if !tabs.is_empty() {
-        let Ok(uia) = automation() else { return failed("Windows no permitió leer las pestañas.") };
+        let Ok(uia) = automation() else {
+            return failed(t("Windows no permitió leer las pestañas.", "Windows didn't allow reading the tabs."));
+        };
         // Se vuelve a leer ahora: si una pestaña cambió de página, no es la que elegiste.
         for found in find_all(&uia, all) {
             if tabs.iter().any(|t| t.id == found.tab.id && t.title == found.tab.title) {
@@ -223,13 +226,22 @@ pub fn close_selected(all: &[Target], tabs: &[Tab], extensions: &[Target]) -> Ou
         freed = now;
         sleep(Duration::from_millis(500));
     }
-    let gained = if freed > 0 { format!(" Recuperaste {}.", human(freed)) } else { String::new() };
+    let gained = if freed > 0 { tr!(" Recuperaste {}." => " You got back {}.", human(freed)) } else { String::new() };
     match pending.len() {
-        0 => done(format!("Listo.{gained}")),
+        0 => done(tr!("Listo.{gained}" => "Done.{gained}")),
         n => failed(format!(
-            "{n} {} abierta{}: puede haber cambiado de página o estar pidiéndote confirmación.{gained}",
-            if n == 1 { "pestaña sigue" } else { "pestañas siguen" },
-            if n == 1 { "" } else { "s" },
+            "{n} {}{gained}",
+            if n == 1 {
+                t(
+                    "pestaña sigue abierta: puede haber cambiado de página o estar pidiéndote confirmación.",
+                    "tab is still open: it may have changed page or be asking you to confirm.",
+                )
+            } else {
+                t(
+                    "pestañas siguen abiertas: pueden haber cambiado de página o estar pidiéndote confirmación.",
+                    "tabs are still open: they may have changed page or be asking you to confirm.",
+                )
+            },
         )),
     }
 }

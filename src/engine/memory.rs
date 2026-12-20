@@ -1,6 +1,10 @@
 //! Estado global de la memoria física y virtual.
 
-use std::{ffi::c_void, mem::{size_of, zeroed}, ptr::null_mut};
+use std::{
+    ffi::c_void,
+    mem::{size_of, zeroed},
+    ptr::null_mut,
+};
 use windows_sys::{
     Wdk::System::SystemInformation::NtQuerySystemInformation,
     Win32::System::{

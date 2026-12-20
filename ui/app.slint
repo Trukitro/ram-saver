@@ -1,4 +1,5 @@
-import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
+import { LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+export { Theme }
 import { Theme, Label, Icon, Btn, IconBtn, Badge, AppIcon, Check, Chip, Tab, Toggle, PageHeader } from "widgets.slint";
 import { Logic, AppRow, HistPoint, HistRow, KernelRow, LogRow, MapCell, IssueRow, Dialog } from "logic.slint";
 export { Logic }
@@ -10,7 +11,7 @@ component NavItem inherits Rectangle {
     property <bool> active: Logic.page == page;
     height: 36px;
     border-radius: 8px;
-    background: active ? Theme.raised : touch.has-hover ? Theme.panel : transparent;
+    background: active ? Theme.nav-active : touch.has-hover ? Theme.panel : transparent;
     accessible-role: tab;
     accessible-label: text;
     accessible-action-default => { touch.clicked(); }
@@ -49,36 +50,36 @@ component Sidebar inherits Rectangle {
             Image { source: @image-url("../assets/logo.svg"); width: 30px; height: 30px; }
             Label { text: "RAM Saver"; font-size: 15px; font-weight: 650; }
         }
-        NavItem { page: 0; text: "Resumen"; icon: @image-url("icons/overview.svg"); }
-        NavItem { page: 9; text: "Mapa"; icon: @image-url("icons/map.svg"); }
-        NavItem { page: 7; text: "Historial"; icon: @image-url("icons/history.svg"); }
-        NavItem { page: 1; text: "Tus programas"; icon: @image-url("icons/apps.svg"); }
+        NavItem { page: 0; text: @tr("Resumen"); icon: @image-url("icons/overview.svg"); }
+        NavItem { page: 9; text: @tr("Mapa"); icon: @image-url("icons/map.svg"); }
+        NavItem { page: 7; text: @tr("Historial"); icon: @image-url("icons/history.svg"); }
+        NavItem { page: 1; text: @tr("Tus programas"); icon: @image-url("icons/apps.svg"); }
         NavItem { page: 2; text: "Windows"; icon: @image-url("icons/windows.svg"); }
-        NavItem { page: 5; text: "Núcleo y compartida"; icon: @image-url("icons/kernel.svg"); }
-        NavItem { page: 3; text: "Arranque"; icon: @image-url("icons/startup.svg"); }
-        NavItem { page: 4; text: "Optimizar"; icon: @image-url("icons/optimize.svg"); }
-        NavItem { page: 8; text: "Automático"; icon: @image-url("icons/auto.svg"); }
-        NavItem { page: 6; text: "Ajustes"; icon: @image-url("icons/settings.svg"); }
+        NavItem { page: 5; text: @tr("Núcleo y compartida"); icon: @image-url("icons/kernel.svg"); }
+        NavItem { page: 3; text: @tr("Arranque"); icon: @image-url("icons/startup.svg"); }
+        NavItem { page: 4; text: @tr("Optimizar"); icon: @image-url("icons/optimize.svg"); }
+        NavItem { page: 8; text: @tr("Automático"); icon: @image-url("icons/auto.svg"); }
+        NavItem { page: 6; text: @tr("Ajustes"); icon: @image-url("icons/settings.svg"); }
         Rectangle { vertical-stretch: 1; }
         if Logic.update != "": VerticalLayout {
             spacing: 9px;
             padding: 6px;
-            Label { text: "Hay una versión nueva."; color: Theme.faint; font-size: 11.5px; }
-            Btn { primary: true; text: "Actualizar a " + Logic.update; enabled: Logic.busy == ""; clicked => { Logic.install-update(); } }
+            Label { text: @tr("Hay una versión nueva."); color: Theme.faint; font-size: 11.5px; }
+            Btn { primary: true; text: @tr("Actualizar a {}", Logic.update); enabled: Logic.busy == ""; clicked => { Logic.install-update(); } }
         }
         if !Logic.admin: VerticalLayout {
             spacing: 9px;
             padding: 6px;
-            if Logic.update == "": Label { text: "Algunas acciones necesitan permisos de administrador."; color: Theme.faint; font-size: 11.5px; wrap: word-wrap; }
-            Btn { text: "Abrir como admin"; icon: @image-url("icons/shield.svg"); clicked => { Logic.relaunch-admin(); } }
+            if Logic.update == "": Label { text: @tr("Algunas acciones necesitan permisos de administrador."); color: Theme.faint; font-size: 11.5px; wrap: word-wrap; }
+            Btn { text: @tr("Abrir como admin"); icon: @image-url("icons/shield.svg"); clicked => { Logic.relaunch-admin(); } }
         }
         if Logic.admin: HorizontalLayout {
             padding: 6px;
             spacing: 7px;
             Icon { source: @image-url("icons/shield.svg"); colorize: Theme.good; }
-            Label { text: "Administrador"; color: Theme.muted; font-size: 12px; }
+            Label { text: @tr("Administrador"); color: Theme.muted; font-size: 12px; }
         }
-        Label { text: "Esta app usa " + Logic.self-mem; color: Theme.faint; font-size: 11.5px; height: 24px; horizontal-alignment: center; }
+        Label { text: @tr("Esta app usa {}", Logic.self-mem); color: Theme.faint; font-size: 11.5px; height: 24px; horizontal-alignment: center; }
     }
 }
 
@@ -202,7 +203,7 @@ component History inherits Rectangle {
                 x: clamp(root.at-x + 8px, 0px, root.plot-w - self.width); y: 0;
                 width: tip.preferred-width + 18px; height: 26px; border-radius: 6px; background: Theme.hover;
                 tip := Text {
-                    text: round(mark.value * 100) + " % · " + (root.at == root.n - 1 ? "ahora" : "hace " + (root.n - 1 - root.at) * Logic.seconds-per-sample + " s");
+                    text: round(mark.value * 100) + " % · " + (root.at == root.n - 1 ? @tr("ahora") : @tr("hace {} s", (root.n - 1 - root.at) * Logic.seconds-per-sample));
                     color: Theme.text; font-size: 12px;
                 }
             }
@@ -224,7 +225,7 @@ component OverviewPage inherits ScrollView {
                     text: Logic.overview.used-pct + "%";
                     font-size: 64px; font-weight: 650; color: Theme.text;
                     vertical-alignment: center;
-                    accessible-label: "RAM en uso " + Logic.overview.used-pct + " por ciento";
+                    accessible-label: @tr("RAM en uso {} por ciento", Logic.overview.used-pct);
                 }
                 VerticalLayout {
                     alignment: center;
@@ -239,7 +240,7 @@ component OverviewPage inherits ScrollView {
                         height: 42px;
                         primary: true;
                         enabled: Logic.overview.quick-count > 0 && Logic.busy == "";
-                        text: Logic.overview.quick-count > 0 ? "Liberar " + Logic.overview.quick-bytes : "Nada que liberar";
+                        text: Logic.overview.quick-count > 0 ? @tr("Liberar {}", Logic.overview.quick-bytes) : @tr("Nada que liberar");
                         clicked => { Logic.open-quick-fix(); }
                     }
                 }
@@ -267,11 +268,11 @@ component OverviewPage inherits ScrollView {
                     }
                     HorizontalLayout {
                         spacing: 4px;
-                        LegendItem { min-width: 110px; preferred-width: 110px; page: 1; tint: Theme.programs; name: "Tus programas"; value: Logic.overview.programs; note: "Lo que más puedes controlar"; }
-                        LegendItem { min-width: 110px; preferred-width: 110px; page: 2; tint: Theme.windows; name: "Windows"; value: Logic.overview.windows; note: "Procesos del sistema"; }
-                        LegendItem { min-width: 110px; preferred-width: 110px; page: 5; tint: Theme.shared; name: "Núcleo y compartida"; value: Logic.overview.shared; note: Logic.overview.kernel; }
-                        LegendItem { min-width: 110px; preferred-width: 110px; tint: Theme.cache; name: "Caché"; value: Logic.overview.cache; note: "Disponible: se cede al instante"; }
-                        LegendItem { min-width: 110px; preferred-width: 110px; tint: Theme.free; name: "Libre"; value: Logic.overview.free; note: "Sin usar ahora mismo"; }
+                        LegendItem { min-width: 110px; preferred-width: 110px; page: 1; tint: Theme.programs; name: @tr("Tus programas"); value: Logic.overview.programs; note: @tr("Lo que más puedes controlar"); }
+                        LegendItem { min-width: 110px; preferred-width: 110px; page: 2; tint: Theme.windows; name: "Windows"; value: Logic.overview.windows; note: @tr("Procesos del sistema"); }
+                        LegendItem { min-width: 110px; preferred-width: 110px; page: 5; tint: Theme.shared; name: @tr("Núcleo y compartida"); value: Logic.overview.shared; note: Logic.overview.kernel; }
+                        LegendItem { min-width: 110px; preferred-width: 110px; tint: Theme.cache; name: @tr("Caché"); value: Logic.overview.cache; note: @tr("Disponible: se cede al instante"); }
+                        LegendItem { min-width: 110px; preferred-width: 110px; tint: Theme.free; name: @tr("Libre"); value: Logic.overview.free; note: @tr("Sin usar ahora mismo"); }
                     }
                 }
             }
@@ -283,7 +284,7 @@ component OverviewPage inherits ScrollView {
                     alignment: start;
                     horizontal-stretch: 5;
                     preferred-width: 100px;
-                    Label { text: "Qué puedes hacer ahora"; font-size: 15px; font-weight: 600; height: 24px; }
+                    Label { text: @tr("Qué puedes hacer ahora"); font-size: 15px; font-weight: 600; height: 24px; }
                     for issue in Logic.issues: IssueItem { data: issue; }
                     if Logic.issues.length == 0: Rectangle {
                         height: 78px;
@@ -293,7 +294,7 @@ component OverviewPage inherits ScrollView {
                             padding: 16px;
                             spacing: 12px;
                             VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); width: 22px; height: 22px; colorize: Theme.good; } }
-                            Label { text: Logic.ready ? "Todo en orden. No hay nada que convenga cerrar." : "Analizando tu PC…"; color: Theme.muted; horizontal-stretch: 1; }
+                            Label { text: Logic.ready ? @tr("Todo en orden. No hay nada que convenga cerrar.") : @tr("Analizando tu PC…"); color: Theme.muted; horizontal-stretch: 1; }
                         }
                     }
                 }
@@ -302,7 +303,7 @@ component OverviewPage inherits ScrollView {
                     alignment: start;
                     horizontal-stretch: 3;
                     preferred-width: 60px;
-                    Label { text: "Uso de RAM reciente"; font-size: 15px; font-weight: 600; height: 24px; }
+                    Label { text: @tr("Uso de RAM reciente"); font-size: 15px; font-weight: 600; height: 24px; }
                     Rectangle {
                         background: Theme.panel;
                         border-radius: 10px;
@@ -380,45 +381,45 @@ component RuleLayer inherits Rectangle {
         border-color: Theme.line;
         background: Theme.panel;
         accessible-role: groupbox;
-        accessible-label: "Regla para " + Logic.rule.name;
+        accessible-label: @tr("Regla para {}", Logic.rule.name);
         TouchArea {}
         box := VerticalLayout {
             padding: 22px;
             spacing: 16px;
-            Text { text: "Regla para " + Logic.rule.name; color: Theme.text; font-size: 17px; font-weight: 650; wrap: word-wrap; }
+            Text { text: @tr("Regla para {}", Logic.rule.name); color: Theme.text; font-size: 17px; font-weight: 650; wrap: word-wrap; }
             HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Label { text: "Nunca cerrar"; font-weight: 600; }
-                    Label { text: "No se sugerirá ni entrará en el cierre rápido."; color: Theme.faint; font-size: 12px; }
+                    Label { text: @tr("Nunca cerrar"); font-weight: 600; }
+                    Label { text: @tr("No se sugerirá ni entrará en el cierre rápido."); color: Theme.faint; font-size: 12px; }
                 }
-                VerticalLayout { alignment: center; Toggle { label: "Nunca cerrar"; checked: Logic.rule.keep; toggled => { Logic.rule.keep = !Logic.rule.keep; if (Logic.rule.keep && Logic.rule.action == 3) { Logic.rule.action = 0; } } } }
+                VerticalLayout { alignment: center; Toggle { label: @tr("Nunca cerrar"); checked: Logic.rule.keep; toggled => { Logic.rule.keep = !Logic.rule.keep; if (Logic.rule.keep && Logic.rule.action == 3) { Logic.rule.action = 0; } } } }
             }
             Rectangle { height: 1px; background: Theme.line; }
             Choice {
-                title: "Qué hacer";
-                options: [{ name: "Nada", value: 0 }, { name: "Avisarme", value: 1 }, { name: "Modo eficiente", value: 2 }, { name: "Cerrarlo", value: 3 }];
+                title: @tr("Qué hacer");
+                options: [{ name: @tr("Nada"), value: 0 }, { name: @tr("Avisarme"), value: 1 }, { name: @tr("Modo eficiente"), value: 2 }, { name: @tr("Cerrarlo"), value: 3 }];
                 value: Logic.rule.action;
                 picked(v) => { Logic.rule.action = v; if (v == 3) { Logic.rule.keep = false; } }
             }
             if Logic.rule.action != 0: Choice {
-                title: "Si usa más de";
-                options: [{ name: "Da igual", value: 0 }, { name: "500 MB", value: 500 }, { name: "1 GB", value: 1024 }, { name: "2 GB", value: 2048 }, { name: "4 GB", value: 4096 }, { name: "8 GB", value: 8192 }];
+                title: @tr("Si usa más de");
+                options: [{ name: @tr("Da igual"), value: 0 }, { name: "500 MB", value: 500 }, { name: "1 GB", value: 1024 }, { name: "2 GB", value: 2048 }, { name: "4 GB", value: 4096 }, { name: "8 GB", value: 8192 }];
                 value: Logic.rule.mem;
                 picked(v) => { Logic.rule.mem = v; }
             }
             if Logic.rule.action != 0: Choice {
-                title: "Y lleva sin usarse más de";
-                options: [{ name: "Da igual", value: 0 }, { name: "10 min", value: 10 }, { name: "30 min", value: 30 }, { name: "1 h", value: 60 }, { name: "3 h", value: 180 }];
+                title: @tr("Y lleva sin usarse más de");
+                options: [{ name: @tr("Da igual"), value: 0 }, { name: "10 min", value: 10 }, { name: "30 min", value: 30 }, { name: "1 h", value: 60 }, { name: "3 h", value: 180 }];
                 value: Logic.rule.idle;
                 picked(v) => { Logic.rule.idle = v; }
             }
             if Logic.rule.action != 0: Text {
-                text: !root.complete ? "Elige cuánta RAM o cuánto tiempo sin usarse."
-                    : Logic.rule.action == 3 ? "Nunca se cierra mientras lo usas, suena o está en llamada. Si pregunta por guardar, se queda abierto."
-                    : Logic.rule.action == 2 ? "Cede su RAM primero, sin cerrarse. Dura hasta que se cierre."
-                    : "Recibirás un aviso de Windows, como mucho cada 30 minutos.";
+                text: !root.complete ? @tr("Elige cuánta RAM o cuánto tiempo sin usarse.")
+                    : Logic.rule.action == 3 ? @tr("Nunca se cierra mientras lo usas, suena o está en llamada. Si pregunta por guardar, se queda abierto.")
+                    : Logic.rule.action == 2 ? @tr("Cede su RAM primero, sin cerrarse. Dura hasta que se cierre.")
+                    : @tr("Recibirás un aviso de Windows, como mucho cada 30 minutos.");
                 color: root.complete ? Theme.muted : Theme.warn;
                 font-size: 12.5px;
                 wrap: word-wrap;
@@ -427,8 +428,8 @@ component RuleLayer inherits Rectangle {
                 padding-top: 4px;
                 spacing: 8px;
                 alignment: end;
-                Btn { text: "Cancelar"; clicked => { root.dismiss(); } }
-                Btn { primary: true; text: "Guardar"; enabled: root.complete; clicked => { Logic.save-rule(); } }
+                Btn { text: @tr("Cancelar"); clicked => { root.dismiss(); } }
+                Btn { primary: true; text: @tr("Guardar"); enabled: root.complete; clicked => { Logic.save-rule(); } }
             }
         }
     }
@@ -447,7 +448,7 @@ component GameRow inherits HorizontalLayout {
         Label { text: root.title; font-size: 12.5px; font-weight: 600; }
         Text { text: root.chosen != "" ? root.chosen : root.empty; color: root.chosen != "" ? Theme.muted : Theme.faint; font-size: 12px; wrap: word-wrap; }
     }
-    VerticalLayout { alignment: center; Btn { text: "Elegir"; accessible-label: root.title; clicked => { Logic.pick-game-list(root.list); } } }
+    VerticalLayout { alignment: center; Btn { text: @tr("Elegir"); accessible-label: root.title; clicked => { Logic.pick-game-list(root.list); } } }
 }
 
 component AutoPage inherits ScrollView {
@@ -457,12 +458,12 @@ component AutoPage inherits ScrollView {
         spacing: 10px;
         alignment: start;
         PageHeader {
-            title: "Automático";
-            subtitle: "Lo que RAM Saver hace por ti mientras está abierto o en la bandeja.";
+            title: @tr("Automático");
+            subtitle: @tr("Lo que RAM Saver hace por ti mientras está abierto o en la bandeja.");
         }
         SettingRow {
-            title: "Modo juego";
-            what: "Al abrir un juego cierra o frena lo que elijas, y al salir lo deja como estaba. No toca lo que suena ni una llamada.";
+            title: @tr("Modo juego");
+            what: @tr("Al abrir un juego cierra o frena lo que elijas, y al salir lo deja como estaba. No toca lo que suena ni una llamada.");
             checked: Logic.game-mode;
             toggled => { Logic.toggle-game-mode(); }
             if Logic.game-mode: VerticalLayout {
@@ -475,24 +476,24 @@ component AutoPage inherits ScrollView {
                         padding-left: 14px;
                         spacing: 12px;
                         Text { text: Logic.game-now; color: Theme.text; font-size: 12.5px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
-                        if Logic.game-held: Btn { text: "Restaurar ya"; enabled: Logic.busy == ""; clicked => { Logic.end-game(); } }
+                        if Logic.game-held: Btn { text: @tr("Restaurar ya"); enabled: Logic.busy == ""; clicked => { Logic.end-game(); } }
                     }
                 }
-                GameRow { list: 0; title: "Cerrar al jugar"; chosen: Logic.game-close; empty: "Nada elegido. Se vuelven a abrir al salir del juego."; }
-                GameRow { list: 1; title: "Frenar al jugar"; chosen: Logic.game-slow; empty: "Nada elegido. Siguen abiertos, pero ceden su RAM y su CPU."; }
-                GameRow { list: 2; title: "Juegos añadidos a mano"; chosen: Logic.game-list; empty: "Se reconocen solos los de Steam, Epic, GOG, Xbox, EA, Ubisoft y Riot. Añade aquí los que falten."; }
+                GameRow { list: 0; title: @tr("Cerrar al jugar"); chosen: Logic.game-close; empty: @tr("Nada elegido. Se vuelven a abrir al salir del juego."); }
+                GameRow { list: 1; title: @tr("Frenar al jugar"); chosen: Logic.game-slow; empty: @tr("Nada elegido. Siguen abiertos, pero ceden su RAM y su CPU."); }
+                GameRow { list: 2; title: @tr("Juegos añadidos a mano"); chosen: Logic.game-list; empty: @tr("Se reconocen solos los de Steam, Epic, GOG, Xbox, EA, Ubisoft y Riot. Añade aquí los que falten."); }
             }
         }
         HorizontalLayout {
             padding-top: 12px;
-            Label { text: "Reglas por programa"; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
-            Btn { text: "Elegir programa"; clicked => { Logic.page = 1; Logic.view-changed(); } }
+            Label { text: @tr("Reglas por programa"); font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+            Btn { text: @tr("Elegir programa"); clicked => { Logic.page = 1; Logic.view-changed(); } }
         }
         if Logic.rules.length == 0: Rectangle {
             height: 92px;
             border-radius: 10px;
             background: Theme.panel;
-            Text { width: parent.width - 60px; text: "Aún no hay reglas. Elige un programa y pulsa «Crear» en su panel: puedes avisar, ponerlo en modo eficiente, cerrarlo solo o no cerrarlo nunca."; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+            Text { width: parent.width - 60px; text: @tr("Aún no hay reglas. Elige un programa y pulsa «Crear» en su panel: puedes avisar, ponerlo en modo eficiente, cerrarlo solo o no cerrarlo nunca."); color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
         for row in Logic.rules: Rectangle {
             height: 54px;
@@ -512,8 +513,8 @@ component AutoPage inherits ScrollView {
                     Label { text: row.name; font-weight: 500; }
                     Label { text: row.what; color: Theme.muted; font-size: 12px; }
                 }
-                VerticalLayout { alignment: center; Btn { text: "Cambiar"; clicked => { Logic.edit-rule(row.key); } } }
-                VerticalLayout { alignment: center; IconBtn { label: "Quitar la regla de " + row.name; icon: @image-url("icons/close.svg"); clicked => { Logic.delete-rule(row.key); } } }
+                VerticalLayout { alignment: center; Btn { text: @tr("Cambiar"); clicked => { Logic.edit-rule(row.key); } } }
+                VerticalLayout { alignment: center; IconBtn { label: @tr("Quitar la regla de {}", row.name); icon: @image-url("icons/close.svg"); clicked => { Logic.delete-rule(row.key); } } }
             }
         }
     }
@@ -537,7 +538,7 @@ component HistChart inherits Rectangle {
         y: 8px + root.plot-h * (1 - root.limit);
         height: 1px;
         Rectangle { x: 0; width: root.plot-w; background: Theme.warn.with-alpha(55%); }
-        Text { x: 4px; y: 3px; text: "Límite de aviso"; color: Theme.warn; font-size: 10.5px; }
+        Text { x: 4px; y: 3px; text: @tr("Límite de aviso"); color: Theme.warn; font-size: 10.5px; }
     }
     for tick in Logic.hist-ticks: Text {
         x: clamp(root.plot-w * tick.x - self.width / 2, 0px, root.plot-w - self.width);
@@ -640,20 +641,20 @@ component UsageTab inherits VerticalLayout {
     alignment: start;
     HorizontalLayout {
         spacing: 8px;
-        for name[i] in ["24 horas", "7 días", "30 días"]: Chip {
+        for name[i] in [@tr("24 horas"), @tr("7 días"), @tr("30 días")]: Chip {
             text: name;
             note: "";
             active: Logic.hist-range == i;
             clicked => { Logic.hist-range = i; Logic.view-changed(); }
         }
         Rectangle { horizontal-stretch: 1; }
-        Btn { text: "Borrar historial"; enabled: Logic.hist-points.length > 0; clicked => { Logic.clear-history(); } }
+        Btn { text: @tr("Borrar historial"); enabled: Logic.hist-points.length > 0; clicked => { Logic.clear-history(); } }
     }
     HorizontalLayout {
         spacing: 10px;
-        Stat { name: "Media"; value: Logic.hist-avg; note: "con RAM Saver abierto"; }
-        Stat { name: "Máximo"; value: Logic.hist-peak; note: Logic.hist-peak-when; }
-        Stat { name: "Por encima del límite"; value: Logic.hist-critical; note: "Límite de aviso: " + Logic.alert-limit + " %"; }
+        Stat { name: @tr("Media"); value: Logic.hist-avg; note: @tr("con RAM Saver abierto"); }
+        Stat { name: @tr("Máximo"); value: Logic.hist-peak; note: Logic.hist-peak-when; }
+        Stat { name: @tr("Por encima del límite"); value: Logic.hist-critical; note: @tr("Límite de aviso: {} %", Logic.alert-limit); }
     }
     Rectangle {
         background: Theme.panel;
@@ -661,21 +662,21 @@ component UsageTab inherits VerticalLayout {
         VerticalLayout {
             padding: 16px;
             if Logic.hist-points.length > 1: HistChart { height: 230px; points: Logic.hist-points; limit: Logic.hist-limit; }
-            if Logic.hist-points.length < 2: Label { height: 120px; text: "Aún no hay datos. Se guarda un punto por minuto mientras RAM Saver esté abierto, también en la bandeja."; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+            if Logic.hist-points.length < 2: Label { height: 120px; text: @tr("Aún no hay datos. Se guarda un punto por minuto mientras RAM Saver esté abierto, también en la bandeja."); color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
         }
     }
     HorizontalLayout {
         spacing: 20px;
         VerticalLayout {
             horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 2px;
-            Label { text: "Quién usó más, de media"; font-size: 15px; font-weight: 600; height: 30px; }
+            Label { text: @tr("Quién usó más, de media"); font-size: 15px; font-weight: 600; height: 30px; }
             for row in Logic.hist-apps: HistItem { data: row; bar: true; }
         }
         VerticalLayout {
             horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 2px;
-            Label { text: "Momentos críticos"; font-size: 15px; font-weight: 600; height: 30px; }
+            Label { text: @tr("Momentos críticos"); font-size: 15px; font-weight: 600; height: 30px; }
             for row in Logic.hist-episodes: HistItem { data: row; }
-            if Logic.hist-episodes.length == 0: Label { text: "Ninguno: no pasaste del límite."; color: Theme.muted; height: 40px; }
+            if Logic.hist-episodes.length == 0: Label { text: @tr("Ninguno: no pasaste del límite."); color: Theme.muted; height: 40px; }
         }
     }
 }
@@ -686,13 +687,13 @@ component LogTab inherits VerticalLayout {
     HorizontalLayout {
         spacing: 8px;
         Label { text: Logic.log-freed; color: Theme.muted; horizontal-stretch: 1; }
-        Btn { text: "Borrar registro"; enabled: Logic.log.length > 0; clicked => { Logic.clear-log(); } }
+        Btn { text: @tr("Borrar registro"); enabled: Logic.log.length > 0; clicked => { Logic.clear-log(); } }
     }
     if Logic.log.length == 0: Rectangle {
         height: 120px;
         border-radius: 12px;
         background: Theme.panel;
-        Label { text: "Aquí verás lo que cierre RAM Saver y podrás volver a abrirlo."; color: Theme.muted; horizontal-alignment: center; }
+        Label { text: @tr("Aquí verás lo que cierre RAM Saver y podrás volver a abrirlo."); color: Theme.muted; horizontal-alignment: center; }
     }
     for row in Logic.log: Rectangle {
         height: 54px;
@@ -725,7 +726,7 @@ component LogTab inherits VerticalLayout {
             VerticalLayout {
                 alignment: center;
                 width: 92px;
-                if row.launch != "": Btn { text: "Reabrir"; enabled: Logic.busy == ""; clicked => { Logic.reopen(row.name, row.launch); } }
+                if row.launch != "": Btn { text: @tr("Reabrir"); enabled: Logic.busy == ""; clicked => { Logic.reopen(row.name, row.launch); } }
             }
         }
     }
@@ -752,7 +753,7 @@ component NeedTab inherits VerticalLayout {
         spacing: 20px;
         VerticalLayout {
             horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 6px;
-            Label { text: "Cuánto tiempo pasas en cada nivel"; font-size: 15px; font-weight: 600; height: 30px; }
+            Label { text: @tr("Cuánto tiempo pasas en cada nivel"); font-size: 15px; font-weight: 600; height: 30px; }
             for band in Logic.need-bands: HorizontalLayout {
                 height: 34px;
                 spacing: 12px;
@@ -772,10 +773,10 @@ component NeedTab inherits VerticalLayout {
             horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 6px;
             HorizontalLayout {
                 height: 30px;
-                Label { text: "Módulos instalados"; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+                Label { text: @tr("Módulos instalados"); font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
                 Label { text: Logic.slots-note; color: Theme.faint; font-size: 12px; }
             }
-            if Logic.slots.length == 0: Label { text: "La placa base no informa de sus módulos."; color: Theme.muted; height: 40px; }
+            if Logic.slots.length == 0: Label { text: @tr("La placa base no informa de sus módulos."); color: Theme.muted; height: 40px; }
             for slot in Logic.slots: Rectangle {
                 height: 48px;
                 border-radius: 8px;
@@ -792,7 +793,7 @@ component NeedTab inherits VerticalLayout {
                         horizontal-stretch: 1;
                         min-width: 60px;
                         preferred-width: 60px;
-                        Label { text: slot.free ? "Libre" : slot.what; color: slot.free ? Theme.good : Theme.text; font-weight: 500; font-size: 12.5px; }
+                        Label { text: slot.free ? @tr("Libre") : slot.what; color: slot.free ? Theme.good : Theme.text; font-weight: 500; font-size: 12.5px; }
                         Label { text: slot.part != "" ? slot.label + " · " + slot.part : slot.label; color: Theme.faint; font-size: 11.5px; }
                     }
                     Label { text: slot.size; font-weight: 600; horizontal-alignment: right; }
@@ -809,13 +810,13 @@ component HistoryPage inherits ScrollView {
         spacing: 16px;
         alignment: start;
         PageHeader {
-            title: "Historial";
-            subtitle: "Cuánta RAM has usado, quién la ocupaba y qué ha cerrado la app. Se queda en tu PC.";
+            title: @tr("Historial");
+            subtitle: @tr("Cuánta RAM has usado, quién la ocupaba y qué ha cerrado la app. Se queda en tu PC.");
         }
         HorizontalLayout {
             spacing: 22px;
             alignment: start;
-            for name[i] in ["Uso de RAM", "Acciones", "¿Necesitas más RAM?"]: Tab {
+            for name[i] in [@tr("Uso de RAM"), @tr("Acciones"), @tr("¿Necesitas más RAM?")]: Tab {
                 text: name;
                 active: Logic.hist-tab == i;
                 clicked => { Logic.hist-tab = i; Logic.view-changed(); }
@@ -890,7 +891,7 @@ component Row inherits Rectangle {
                 alignment: center;
                 width: 84px;
                 if data.safety < 2: Btn {
-                    text: "Cerrar";
+                    text: @tr("Cerrar");
                     enabled: Logic.busy == "";
                     clicked => { Logic.close-app(data.key); }
                 }
@@ -916,12 +917,12 @@ component AppChart inherits Rectangle {
             min-width: 60px;
             preferred-width: 60px;
         }
-        for name[i] in ["1 h", "24 h", "7 d"]: Rectangle {
+        for name[i] in ["1 h", @tr("24 h"), @tr("7 d")]: Rectangle {
             width: 36px;
             border-radius: 6px;
             background: Logic.app-range == i ? Theme.hover : range.has-hover ? Theme.raised : transparent;
             accessible-role: button;
-            accessible-label: "Ver " + name;
+            accessible-label: @tr("Ver {}", name);
             accessible-action-default => { range.clicked(); }
             Text { text: name; color: Logic.app-range == i ? Theme.text : Theme.faint; font-size: 11.5px; }
             range := TouchArea { mouse-cursor: pointer; clicked => { Logic.app-range = i; Logic.view-changed(); } }
@@ -932,7 +933,7 @@ component AppChart inherits Rectangle {
         height: 74px;
         border-radius: 8px;
         background: Theme.raised;
-        if root.points.length < 2: Label { text: "Aún sin datos de este periodo"; color: Theme.faint; font-size: 11.5px; horizontal-alignment: center; }
+        if root.points.length < 2: Label { text: @tr("Aún sin datos de este periodo"); color: Theme.faint; font-size: 11.5px; horizontal-alignment: center; }
         Rectangle {
             x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
             Path {
@@ -970,11 +971,11 @@ component DetailPanel inherits Rectangle {
                 Label { text: Logic.detail.name; font-size: 15px; font-weight: 650; }
                 Label { text: Logic.detail.company; color: Theme.faint; font-size: 11.5px; }
             }
-            VerticalLayout { alignment: center; IconBtn { label: "Cerrar panel"; icon: @image-url("icons/close.svg"); clicked => { Logic.select(""); } } }
+            VerticalLayout { alignment: center; IconBtn { label: @tr("Cerrar panel"); icon: @image-url("icons/close.svg"); clicked => { Logic.select(""); } } }
         }
         HorizontalLayout {
             spacing: 8px;
-            for item in [{ k: "RAM", v: Logic.detail.mem }, { k: "CPU", v: Logic.detail.cpu }, { k: "Último uso", v: Logic.detail.activity }]: VerticalLayout {
+            for item in [{ k: "RAM", v: Logic.detail.mem }, { k: "CPU", v: Logic.detail.cpu }, { k: @tr("Último uso"), v: Logic.detail.activity }]: VerticalLayout {
                 horizontal-stretch: 1;
                 Label { text: item.k; color: Theme.faint; font-size: 11.5px; }
                 Label { text: item.v; font-size: 14px; font-weight: 600; }
@@ -997,8 +998,8 @@ component DetailPanel inherits Rectangle {
             spacing: 8px;
             HorizontalLayout {
                 spacing: 8px;
-                Btn { horizontal-stretch: 1; primary: !Logic.has-parts; text: Logic.has-parts ? "Cerrar todo" : "Cerrar"; enabled: Logic.busy == ""; clicked => { Logic.close-app(Logic.detail.key); } }
-                Btn { horizontal-stretch: 1; danger: true; text: "Forzar cierre"; enabled: Logic.busy == ""; clicked => { Logic.force-app(Logic.detail.key); } }
+                Btn { horizontal-stretch: 1; primary: !Logic.has-parts; text: Logic.has-parts ? @tr("Cerrar todo") : @tr("Cerrar"); enabled: Logic.busy == ""; clicked => { Logic.close-app(Logic.detail.key); } }
+                Btn { horizontal-stretch: 1; danger: true; text: @tr("Forzar cierre"); enabled: Logic.busy == ""; clicked => { Logic.force-app(Logic.detail.key); } }
             }
             HorizontalLayout {
                 spacing: 10px;
@@ -1007,23 +1008,23 @@ component DetailPanel inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
-                    Label { text: "Modo eficiente"; font-size: 12.5px; }
-                    Label { text: "Cede su RAM primero, sin cerrarse"; color: Theme.faint; font-size: 11px; }
+                    Label { text: @tr("Modo eficiente"); font-size: 12.5px; }
+                    Label { text: @tr("Cede su RAM primero, sin cerrarse"); color: Theme.faint; font-size: 11px; }
                 }
-                VerticalLayout { alignment: center; Toggle { label: "Modo eficiente"; checked: Logic.detail.efficient; toggled => { Logic.toggle-efficiency(); } } }
+                VerticalLayout { alignment: center; Toggle { label: @tr("Modo eficiente"); checked: Logic.detail.efficient; toggled => { Logic.toggle-efficiency(); } } }
             }
             HorizontalLayout {
                 spacing: 10px;
                 height: 32px;
                 VerticalLayout { alignment: center; Icon { source: @image-url("icons/auto.svg"); colorize: Logic.detail.rule != "" ? Theme.programs : Theme.faint; } }
-                Text { text: Logic.detail.rule != "" ? Logic.detail.rule : "Sin regla automática"; color: Logic.detail.rule != "" ? Theme.text : Theme.muted; font-size: 12px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Btn { height: 28px; text: Logic.detail.rule != "" ? "Cambiar" : "Crear"; accessible-label: "Regla automática"; clicked => { Logic.edit-rule(Logic.detail.key); } } }
+                Text { text: Logic.detail.rule != "" ? Logic.detail.rule : @tr("Sin regla automática"); color: Logic.detail.rule != "" ? Theme.text : Theme.muted; font-size: 12px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Btn { height: 28px; text: Logic.detail.rule != "" ? @tr("Cambiar") : @tr("Crear"); accessible-label: @tr("Regla automática"); clicked => { Logic.edit-rule(Logic.detail.key); } } }
             }
         }
         HorizontalLayout {
             height: 30px;
-            Label { text: Logic.has-parts ? "Elige qué cerrar" : Logic.members.length == 1 ? "1 proceso" : Logic.members.length + " procesos"; color: Theme.muted; font-size: 12px; font-weight: 600; horizontal-stretch: 1; }
-            if Logic.detail.path != "": IconBtn { label: "Abrir ubicación"; icon: @image-url("icons/folder.svg"); clicked => { Logic.open-location(); } }
+            Label { text: Logic.has-parts ? @tr("Elige qué cerrar") : Logic.members.length == 1 ? @tr("1 proceso") : @tr("{} procesos", Logic.members.length); color: Theme.muted; font-size: 12px; font-weight: 600; horizontal-stretch: 1; }
+            if Logic.detail.path != "": IconBtn { label: @tr("Abrir ubicación"); icon: @image-url("icons/folder.svg"); clicked => { Logic.open-location(); } }
         }
         if Logic.has-parts: ListView {
             vertical-stretch: 1;
@@ -1073,7 +1074,7 @@ component DetailPanel inherits Rectangle {
         if Logic.has-parts: Btn {
             primary: Logic.parts-selected > 0;
             enabled: Logic.parts-selected > 0 && Logic.busy == "";
-            text: Logic.parts-selected == 0 ? "Marca lo que quieras cerrar" : "Cerrar selección (" + Logic.parts-selected + ")";
+            text: Logic.parts-selected == 0 ? @tr("Marca lo que quieras cerrar") : @tr("Cerrar selección ({})", Logic.parts-selected);
             clicked => { Logic.close-parts(); }
         }
         if !Logic.has-parts: ListView {
@@ -1114,7 +1115,7 @@ component MapBlock inherits Rectangle {
     property <bool> own: data.key != "" && data.key == Logic.detail.key;
     property <bool> clickable: data.key != "" || data.group == 2;
     property <color> tint: data.group == 0 ? Theme.programs : data.group == 1 ? Theme.windows : data.group == 2 ? Theme.shared : data.group == 3 ? Theme.cache : Theme.free;
-    property <color> ink: data.group <= 2 ? #0e1218 : Theme.text;
+    property <color> ink: data.group <= 2 ? Theme.on-series : Theme.text;
     out property <bool> hovered: touch.has-hover;
     callback picked();
     x: data.x * 1px + 1px;
@@ -1149,13 +1150,13 @@ component MapPage inherits HorizontalLayout {
         spacing: 14px;
         horizontal-stretch: 1;
         PageHeader {
-            title: "Mapa de la RAM";
-            subtitle: "Cada bloque ocupa lo que usa. Haz clic en uno para ver qué es y qué puedes hacer.";
+            title: @tr("Mapa de la RAM");
+            subtitle: @tr("Cada bloque ocupa lo que usa. Haz clic en uno para ver qué es y qué puedes hacer.");
         }
         HorizontalLayout {
             spacing: 8px;
-            Chip { text: "En uso"; note: ""; active: Logic.map-used; clicked => { Logic.map-used = true; Logic.view-changed(); } }
-            Chip { text: "Toda la RAM"; note: ""; active: !Logic.map-used; clicked => { Logic.map-used = false; Logic.view-changed(); } }
+            Chip { text: @tr("En uso"); note: ""; active: Logic.map-used; clicked => { Logic.map-used = true; Logic.view-changed(); } }
+            Chip { text: @tr("Toda la RAM"); note: ""; active: !Logic.map-used; clicked => { Logic.map-used = false; Logic.view-changed(); } }
             Rectangle { horizontal-stretch: 1; }
         }
         area := Rectangle {
@@ -1180,7 +1181,7 @@ component MapPage inherits HorizontalLayout {
             if root.over < 0 || root.over >= Logic.map.length: HorizontalLayout {
                 spacing: 16px;
                 alignment: start;
-                for item in Logic.map-used ? [{ t: Theme.programs, n: "Tus programas" }, { t: Theme.windows, n: "Windows" }, { t: Theme.shared, n: "Núcleo y compartida" }] : [{ t: Theme.programs, n: "Tus programas" }, { t: Theme.windows, n: "Windows" }, { t: Theme.shared, n: "Núcleo y compartida" }, { t: Theme.cache, n: "Caché" }, { t: Theme.free, n: "Libre" }]: HorizontalLayout {
+                for item in Logic.map-used ? [{ t: Theme.programs, n: @tr("Tus programas") }, { t: Theme.windows, n: "Windows" }, { t: Theme.shared, n: @tr("Núcleo y compartida") }] : [{ t: Theme.programs, n: @tr("Tus programas") }, { t: Theme.windows, n: "Windows" }, { t: Theme.shared, n: @tr("Núcleo y compartida") }, { t: Theme.cache, n: @tr("Caché") }, { t: Theme.free, n: @tr("Libre") }]: HorizontalLayout {
                     spacing: 6px;
                     VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 3px; background: item.t; } }
                     Label { text: item.n; color: Theme.muted; font-size: 12px; }
@@ -1203,16 +1204,16 @@ component AppsPage inherits HorizontalLayout {
                 horizontal-stretch: 1;
                 min-width: 120px;
                 preferred-width: 120px;
-                title: Logic.page == 1 ? "Tus programas" : "Windows";
+                title: Logic.page == 1 ? @tr("Tus programas") : "Windows";
                 subtitle: Logic.page == 1
-                    ? "Programas que instalaste tú. Cada uno agrupa todos sus procesos."
-                    : "Partes del sistema. La mayoría no debe cerrarse; las opcionales están arriba.";
+                    ? @tr("Programas que instalaste tú. Cada uno agrupa todos sus procesos.")
+                    : @tr("Partes del sistema. La mayoría no debe cerrarse; las opcionales están arriba.");
             }
             VerticalLayout {
                 alignment: start;
                 LineEdit {
                     width: Logic.detail.key == "" ? 190px : 120px;
-                    placeholder-text: "Buscar";
+                    placeholder-text: @tr("Buscar");
                     text <=> Logic.search;
                     edited => { Logic.view-changed(); }
                 }
@@ -1220,17 +1221,17 @@ component AppsPage inherits HorizontalLayout {
         }
         HorizontalLayout {
             spacing: 8px;
-            Chip { text: "Todo"; count: Logic.count-all; active: Logic.filter == 0; clicked => { Logic.filter = 0; Logic.view-changed(); } }
-            Chip { text: "Seguro"; count: Logic.count-safe; active: Logic.filter == 1; clicked => { Logic.filter = 1; Logic.view-changed(); } }
-            Chip { text: "Revisar"; count: Logic.count-review; active: Logic.filter == 2; clicked => { Logic.filter = 2; Logic.view-changed(); } }
-            Chip { text: "Protegido"; count: Logic.count-protected; active: Logic.filter == 3; clicked => { Logic.filter = 3; Logic.view-changed(); } }
+            Chip { text: @tr("Todo"); count: Logic.count-all; active: Logic.filter == 0; clicked => { Logic.filter = 0; Logic.view-changed(); } }
+            Chip { text: @tr("Seguro"); count: Logic.count-safe; active: Logic.filter == 1; clicked => { Logic.filter = 1; Logic.view-changed(); } }
+            Chip { text: @tr("Revisar"); count: Logic.count-review; active: Logic.filter == 2; clicked => { Logic.filter = 2; Logic.view-changed(); } }
+            Chip { text: @tr("Protegido"); count: Logic.count-protected; active: Logic.filter == 3; clicked => { Logic.filter = 3; Logic.view-changed(); } }
             Rectangle { horizontal-stretch: 1; }
         }
         ListView {
             vertical-stretch: 1;
             for row in Logic.rows: Row { data: row; }
         }
-        if Logic.rows.length == 0: Label { text: "No hay nada que coincida."; color: Theme.faint; height: 60px; horizontal-alignment: center; }
+        if Logic.rows.length == 0: Label { text: @tr("No hay nada que coincida."); color: Theme.faint; height: 60px; horizontal-alignment: center; }
     }
     if Logic.detail.key != "": DetailPanel {}
 }
@@ -1298,7 +1299,7 @@ component KernelItem inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 width: 76px;
-                if root.link: Btn { text: "Ver"; clicked => { Logic.open-app(data.key); } }
+                if root.link: Btn { text: @tr("Ver"); clicked => { Logic.open-app(data.key); } }
             }
         }
     }
@@ -1309,12 +1310,12 @@ component KernelPage inherits VerticalLayout {
     padding-bottom: 0px;
     spacing: 16px;
     PageHeader {
-        title: Logic.kernel-total == "" ? "Núcleo y compartida" : "Núcleo y compartida · " + Logic.kernel-total;
-        subtitle: "RAM que no es de un solo programa. Lo de tus programas se libera al cerrarlos; el resto lo gestiona Windows. Son cifras aproximadas.";
+        title: Logic.kernel-total == "" ? @tr("Núcleo y compartida") : @tr("Núcleo y compartida · {}", Logic.kernel-total);
+        subtitle: @tr("RAM que no es de un solo programa. Lo de tus programas se libera al cerrarlos; el resto lo gestiona Windows. Son cifras aproximadas.");
     }
     if Logic.kernel-tabs.length > 0: HorizontalLayout {
         spacing: 6px;
-        Chip { text: "Todo"; note: ""; active: Logic.filter == 0; clicked => { Logic.filter = 0; Logic.view-changed(); } }
+        Chip { text: @tr("Todo"); note: ""; active: Logic.filter == 0; clicked => { Logic.filter = 0; Logic.view-changed(); } }
         for t[i] in Logic.kernel-tabs: Chip {
             text: t.name;
             note: t.mem;
@@ -1323,7 +1324,7 @@ component KernelPage inherits VerticalLayout {
         }
         Rectangle { horizontal-stretch: 1; }
     }
-    if Logic.kernel.length == 0: Label { text: "Calculando… tarda unos segundos la primera vez."; color: Theme.muted; height: 60px; horizontal-alignment: center; }
+    if Logic.kernel.length == 0: Label { text: @tr("Calculando… tarda unos segundos la primera vez."); color: Theme.muted; height: 60px; horizontal-alignment: center; }
     ListView {
         vertical-stretch: 1;
         for row in Logic.kernel: KernelItem { data: row; }
@@ -1337,8 +1338,8 @@ component StartupPage inherits VerticalLayout {
     padding-bottom: 0px;
     spacing: 16px;
     PageHeader {
-        title: "Arranque";
-        subtitle: Logic.startup-enabled + " programas se abren solos al encender el PC. Desactivar los que no usas es la forma más duradera de ahorrar RAM: no se desinstala nada y puedes volver atrás.";
+        title: @tr("Arranque");
+        subtitle: @tr("{} programas se abren solos al encender el PC. Desactivar los que no usas es la forma más duradera de ahorrar RAM: no se desinstala nada y puedes volver atrás.", Logic.startup-enabled);
     }
     ListView {
         vertical-stretch: 1;
@@ -1393,7 +1394,7 @@ component LevelRow inherits Rectangle {
                 primary: root.recommended;
                 enabled: Logic.busy == "";
                 icon: root.needs-admin && !Logic.admin ? @image-url("icons/shield.svg") : @image-url("");
-                text: "Optimizar";
+                text: @tr("Optimizar");
                 clicked => { if (root.needs-admin && !Logic.admin) { Logic.relaunch-admin(); } else { Logic.optimize(root.level); } }
             }
         }
@@ -1407,32 +1408,32 @@ component OptimizePage inherits ScrollView {
         spacing: 10px;
         alignment: start;
         PageHeader {
-            title: "Optimizar memoria";
-            subtitle: "Libera RAM sin cerrar nada. Ojo: la caché no es desperdicio, es lo que hace que tus programas abran rápido. Vaciarla solo compensa antes de algo muy exigente.";
+            title: @tr("Optimizar memoria");
+            subtitle: @tr("Libera RAM sin cerrar nada. Ojo: la caché no es desperdicio, es lo que hace que tus programas abran rápido. Vaciarla solo compensa antes de algo muy exigente.");
         }
         Rectangle { height: 6px; }
         LevelRow {
             level: 0; recommended: true;
-            title: "Suave";
-            what: "Pide a los programas en segundo plano que suelten la memoria que no están usando.";
-            when: "Para cualquier momento. Pueden tardar un instante al volver a ellos.";
+            title: @tr("Suave");
+            what: @tr("Pide a los programas en segundo plano que suelten la memoria que no están usando.");
+            when: @tr("Para cualquier momento. Pueden tardar un instante al volver a ellos.");
         }
         LevelRow {
             level: 1; needs-admin: true;
-            title: "Profunda";
-            what: "La suave, y además descarta la caché que Windows considera menos útil.";
-            when: "Cuando el PC lleva muchas horas encendido.";
+            title: @tr("Profunda");
+            what: @tr("La suave, y además descarta la caché que Windows considera menos útil.");
+            when: @tr("Cuando el PC lleva muchas horas encendido.");
         }
         LevelRow {
             level: 2; needs-admin: true;
-            title: "Completa";
-            what: "Guarda en disco lo pendiente y vacía toda la caché del sistema.";
-            when: "Justo antes de un juego o un render. Durante unos minutos, abrir programas será más lento.";
+            title: @tr("Completa");
+            what: @tr("Guarda en disco lo pendiente y vacía toda la caché del sistema.");
+            when: @tr("Justo antes de un juego o un render. Durante unos minutos, abrir programas será más lento.");
         }
         Rectangle { height: 10px; }
-        Label { text: "Servicios de Windows opcionales"; font-size: 15px; font-weight: 600; }
+        Label { text: @tr("Servicios de Windows opcionales"); font-size: 15px; font-weight: 600; }
         Text {
-            text: "Ahora mismo están en marcha. Detenerlos no los desactiva: vuelven al reiniciar el PC.";
+            text: @tr("Ahora mismo están en marcha. Detenerlos no los desactiva: vuelven al reiniciar el PC.");
             color: Theme.muted; font-size: 12.5px; wrap: word-wrap;
         }
         for s in Logic.services: Rectangle {
@@ -1454,7 +1455,7 @@ component OptimizePage inherits ScrollView {
                     alignment: center;
                     Btn {
                         width: 116px;
-                        text: "Detener";
+                        text: @tr("Detener");
                         enabled: Logic.busy == "";
                         icon: Logic.admin ? @image-url("") : @image-url("icons/shield.svg");
                         clicked => { if (Logic.admin) { Logic.stop-service(s.name); } else { Logic.relaunch-admin(); } }
@@ -1474,13 +1475,13 @@ component SettingsPage inherits ScrollView {
         spacing: 10px;
         alignment: start;
         PageHeader {
-            title: "Ajustes";
-            subtitle: "RAM Saver vive en la bandeja, junto al reloj. El icono muestra cuánta RAM usas al pasar el ratón.";
+            title: @tr("Ajustes");
+            subtitle: @tr("RAM Saver vive en la bandeja, junto al reloj. El icono muestra cuánta RAM usas al pasar el ratón.");
         }
         Rectangle { height: 6px; }
         SettingRow {
-            title: "Avisarme cuando la RAM se llene";
-            what: "Un aviso de Windows si se mantiene por encima del límite. No se repite hasta que baje y vuelva a subir.";
+            title: @tr("Avisarme cuando la RAM se llene");
+            what: @tr("Un aviso de Windows si se mantiene por encima del límite. No se repite hasta que baje y vuelva a subir.");
             checked: Logic.alerts;
             toggled => { Logic.toggle-alerts(); }
             if Logic.alerts: HorizontalLayout {
@@ -1492,42 +1493,66 @@ component SettingsPage inherits ScrollView {
                     clicked => { Logic.set-alert-limit(n); }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Btn { text: "Probar aviso"; clicked => { Logic.test-alert(); } }
+                Btn { text: @tr("Probar aviso"); clicked => { Logic.test-alert(); } }
             }
         }
         SettingRow {
-            title: "Seguir en la bandeja al cerrar la ventana";
-            what: "Necesario para que los avisos funcionen. Para salir del todo: clic derecho en el icono y Salir.";
+            title: @tr("Seguir en la bandeja al cerrar la ventana");
+            what: @tr("Necesario para que los avisos funcionen. Para salir del todo: clic derecho en el icono y Salir.");
             checked: Logic.close-to-tray;
             toggled => { Logic.toggle-close-to-tray(); }
         }
         SettingRow {
-            title: "Abrir con Windows";
-            what: "Arranca en la bandeja, sin mostrar la ventana.";
+            title: @tr("Abrir con Windows");
+            what: @tr("Arranca en la bandeja, sin mostrar la ventana.");
             checked: Logic.autostart;
             toggled => { Logic.toggle-autostart(); }
         }
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 24px;
+                for group[g] in [{ name: @tr("Tema"), options: [@tr("Automático"), @tr("Claro"), @tr("Oscuro")] }, { name: @tr("Idioma"), options: [@tr("Automático"), "Español", "English"] }]: VerticalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    Label { text: group.name; font-size: 14px; font-weight: 600; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        for option[i] in group.options: Chip {
+                            text: option;
+                            note: "";
+                            active: i == (g == 0 ? Logic.theme : Logic.language);
+                            clicked => { if (g == 0) { Logic.set-theme(i); } else { Logic.set-language(i); } }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
         SettingRow {
-            title: "Porcentaje en el icono";
-            what: "El icono de la bandeja muestra cuánta RAM usas en lugar del logo.";
+            title: @tr("Porcentaje en el icono");
+            what: @tr("El icono de la bandeja muestra cuánta RAM usas en lugar del logo.");
             checked: Logic.tray-number;
             toggled => { Logic.toggle-tray-number(); }
         }
         SettingRow {
-            title: "Widget flotante";
-            what: "Una ventanita siempre visible con tu RAM. Arrástrala donde quieras; doble clic abre la app. Se oculta a pantalla completa.";
+            title: @tr("Widget flotante");
+            what: @tr("Una ventanita siempre visible con tu RAM. Arrástrala donde quieras; doble clic abre la app. Se oculta a pantalla completa.");
             checked: Logic.mini;
             toggled => { Logic.toggle-mini(); }
         }
         SettingRow {
-            title: "Guardar el historial";
-            what: "30 días de uso de RAM y qué programas más usaban. Se queda en tu PC y ocupa menos de 1 MB.";
+            title: @tr("Guardar el historial");
+            what: @tr("30 días de uso de RAM y qué programas más usaban. Se queda en tu PC y ocupa menos de 1 MB.");
             checked: Logic.save-history;
             toggled => { Logic.toggle-save-history(); }
         }
         SettingRow {
-            title: "Buscar actualizaciones";
-            what: "Pregunta a GitHub una vez al día si hay versión nueva. No envía datos de tu PC y no instala nada sin que lo pidas.";
+            title: @tr("Buscar actualizaciones");
+            what: @tr("Pregunta a GitHub una vez al día si hay versión nueva. No envía datos de tu PC y no instala nada sin que lo pidas.");
             checked: Logic.check-updates;
             toggled => { Logic.toggle-check-updates(); }
         }
@@ -1535,10 +1560,10 @@ component SettingsPage inherits ScrollView {
             padding: 4px;
             padding-top: 10px;
             spacing: 8px;
-            Label { text: "RAM Saver " + Logic.version + " · Hecho con Slint"; color: Theme.faint; font-size: 12px; horizontal-stretch: 1; }
-            Btn { text: "Buscar ahora"; enabled: Logic.busy == ""; clicked => { Logic.check-update(); } }
-            Btn { text: "Carpeta de datos"; clicked => { Logic.open-data(); } }
-            Btn { text: "Página del proyecto"; clicked => { Logic.open-site(); } }
+            Label { text: @tr("RAM Saver {} · Hecho con Slint", Logic.version); color: Theme.faint; font-size: 12px; horizontal-stretch: 1; }
+            Btn { text: @tr("Buscar ahora"); enabled: Logic.busy == ""; clicked => { Logic.check-update(); } }
+            Btn { text: @tr("Carpeta de datos"); clicked => { Logic.open-data(); } }
+            Btn { text: @tr("Página del proyecto"); clicked => { Logic.open-site(); } }
         }
     }
 }
@@ -1607,7 +1632,7 @@ component DialogLayer inherits Rectangle {
                 padding-top: 6px;
                 spacing: 8px;
                 alignment: end;
-                Btn { text: "Cancelar"; clicked => { root.dismiss(); } }
+                Btn { text: @tr("Cancelar"); clicked => { root.dismiss(); } }
                 Btn {
                     primary: !Logic.dialog.danger;
                     danger: Logic.dialog.danger;
@@ -1677,7 +1702,7 @@ export component MiniWindow inherits Window {
     Text { x: 84px; y: 38px; text: root.free; color: Theme.muted; font-size: 11.5px; }
     drag := TouchArea {
         accessible-role: button;
-        accessible-label: "RAM en uso " + root.pct + " %. Abrir RAM Saver";
+        accessible-label: @tr("RAM en uso {} %. Abrir RAM Saver", root.pct);
         accessible-action-default => { root.opened(); }
         mouse-cursor: self.pressed ? grabbing : default;
         moved => { if (self.pressed) { root.moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); } }
@@ -1691,11 +1716,15 @@ export component MiniWindow inherits Window {
         visible: drag.has-hover || exit.has-hover;
         background: exit.has-hover ? Theme.hover : Theme.panel;
         Icon { source: @image-url("icons/close.svg"); width: 12px; height: 12px; colorize: Theme.muted; }
-        exit := TouchArea { accessible-role: button; accessible-label: "Ocultar el widget"; clicked => { root.closed(); } }
+        exit := TouchArea { accessible-role: button; accessible-label: @tr("Ocultar el widget"); clicked => { root.closed(); } }
     }
 }
 
 export component AppWindow inherits Window {
+    // Los controles estándar (campo de búsqueda, barras) siguen el mismo tema.
+    property <bool> light: Theme.light;
+    init => { Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    changed light => { Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
     title: "RAM Saver";
     icon: @image-url("../assets/logo.svg");
     background: Theme.bg;

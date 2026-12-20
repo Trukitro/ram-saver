@@ -1,7 +1,11 @@
 //! Servicios de Windows en ejecución y control básico.
 
 use super::win::{from_pwstr, wide};
-use std::{mem::{size_of, zeroed}, ptr::null};
+use crate::lang::{t, tr};
+use std::{
+    mem::{size_of, zeroed},
+    ptr::null,
+};
 use windows_sys::Win32::{
     Foundation::{ERROR_ACCESS_DENIED, GetLastError},
     System::Services::*,
@@ -64,8 +68,11 @@ pub fn running() -> Vec<Service> {
 /// Detiene un servicio. No cambia su tipo de inicio: al reiniciar vuelve solo.
 pub fn stop(name: &str) -> Result<(), String> {
     let denied = || match unsafe { GetLastError() } {
-        ERROR_ACCESS_DENIED => "Hace falta abrir RAM Saver como administrador.".to_string(),
-        code => format!("Windows rechazó la operación (código {code})."),
+        ERROR_ACCESS_DENIED => {
+            t("Hace falta abrir RAM Saver como administrador.", "RAM Saver must be opened as administrator.")
+                .to_string()
+        }
+        code => tr!("Windows rechazó la operación (código {code})." => "Windows rejected the operation (code {code})."),
     };
     unsafe {
         let scm = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
@@ -97,6 +104,10 @@ pub fn stop(name: &str) -> Result<(), String> {
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
-        Err("El servicio está tardando en detenerse; revisa de nuevo en un momento.".into())
+        Err(t(
+            "El servicio está tardando en detenerse; revisa de nuevo en un momento.",
+            "The service is taking a while to stop; check again in a moment.",
+        )
+        .into())
     }
 }

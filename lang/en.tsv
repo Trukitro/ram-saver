@@ -1,0 +1,243 @@
+Núcleo de Windows	Windows kernel
+El corazón del sistema operativo y sus drivers.	The heart of the operating system and its drivers.
+Registro de Windows	Windows Registry
+Guarda en memoria la configuración del sistema.	Keeps the system configuration in memory.
+Compresión de memoria	Memory compression
+Comprime datos para que quepa más en la RAM. Te está ayudando.	Compresses data so more fits in RAM. It's helping you.
+Sistema seguro	Secure System
+Aísla credenciales con virtualización.	Isolates credentials using virtualization.
+Gestor de sesiones	Session manager
+Arranca las sesiones de usuario.	Starts user sessions.
+Subsistema de Windows	Windows subsystem
+Cerrarlo provoca una pantalla azul inmediata.	Closing it causes an immediate blue screen.
+Inicio de Windows	Windows startup
+Inicio de sesión	Sign-in
+Gestiona tu sesión: cerrarlo te saca de Windows.	Manages your session: closing it signs you out of Windows.
+Control de servicios	Service control
+Gestiona todos los servicios. Cerrarlo reinicia el PC.	Manages every service. Closing it restarts the PC.
+Seguridad local	Local security
+Valida contraseñas y permisos. Cerrarlo reinicia el PC.	Validates passwords and permissions. Closing it restarts the PC.
+Seguridad aislada	Isolated security
+Protege tus credenciales.	Protects your credentials.
+Servicios de Windows	Windows services
+Contenedor de servicios: red, audio, actualizaciones, Bluetooth...	Service host: network, audio, updates, Bluetooth...
+Gestor de ventanas	Window manager
+Dibuja todo lo que ves en pantalla.	Draws everything you see on screen.
+Controlador de fuentes	Font driver
+Dibuja las letras de forma aislada.	Draws text in isolation.
+Motor de audio	Audio engine
+Procesa el sonido del PC.	Processes the PC's sound.
+Infraestructura del escritorio	Desktop infrastructure
+Da soporte al menú Inicio y la barra de tareas.	Supports the Start menu and the taskbar.
+Entrada de texto	Text input
+Permite escribir y cambiar de idioma.	Lets you type and switch languages.
+Permisos de apps	App permissions
+Controla los permisos de las apps de la Store.	Controls the permissions of Store apps.
+Menú Inicio	Start menu
+El menú Inicio de Windows.	The Windows Start menu.
+Interfaz de Windows	Windows interface
+Notificaciones, calendario y paneles.	Notifications, calendar and panels.
+Ajustes rápidos	Quick settings
+Paneles de ajustes rápidos.	Quick settings panels.
+Búsqueda de Windows	Windows Search
+El cuadro de búsqueda del menú Inicio. Windows lo reabre solo.	The Start menu search box. Windows reopens it on its own.
+Indexador de búsqueda	Search indexer
+Indexa tus archivos para que las búsquedas sean rápidas.	Indexes your files so searches are fast.
+Marco de apps	App frame
+Contiene las ventanas de las apps de la Store.	Hosts the windows of Store apps.
+Teclado y emojis	Keyboard and emoji
+Panel de emojis y teclado táctil.	Emoji panel and touch keyboard.
+Componentes COM	COM components
+Ejecuta componentes auxiliares de Windows.	Runs Windows helper components.
+Tareas de Windows	Windows tasks
+Ejecuta tareas programadas del sistema.	Runs scheduled system tasks.
+Cola de impresión	Print spooler
+Gestiona las impresoras.	Manages printers.
+Instrumentación (WMI)	Instrumentation (WMI)
+Da información del sistema a otros programas.	Gives system information to other programs.
+Pantalla de bloqueo	Lock screen
+Pantalla de inicio de sesión.	Sign-in screen.
+Comprueba que lo que descargas sea seguro.	Checks that what you download is safe.
+Antivirus Microsoft Defender	Microsoft Defender Antivirus
+Te protege de virus en tiempo real.	Protects you from viruses in real time.
+Defender: protección de red	Defender: network protection
+Bloquea ataques de red.	Blocks network attacks.
+Defender: servicio principal	Defender: core service
+Parte del antivirus de Windows.	Part of Windows' antivirus.
+Seguridad de Windows	Windows Security
+Vigila el estado de la protección del PC.	Monitors the PC's protection status.
+Máquina virtual de WSL. Para liberarla usa «wsl --shutdown» en una terminal.	WSL virtual machine. To free it, run “wsl --shutdown” in a terminal.
+Máquina virtual	Virtual machine
+Memoria de una máquina virtual (WSL, Docker o Hyper-V).	Memory of a virtual machine (WSL, Docker or Hyper-V).
+Máquina virtual Hyper-V	Hyper-V virtual machine
+Ejecuta una máquina virtual. Apágala desde su programa.	Runs a virtual machine. Shut it down from its program.
+Explorador de Windows	Windows Explorer
+Escritorio, barra de tareas y carpetas.	Desktop, taskbar and folders.
+Panel de noticias y clima. Se vuelve a abrir si lo usas.	News and weather panel. It reopens if you use it.
+Servicio de Widgets	Widgets service
+Actualiza noticias y clima en segundo plano.	Updates news and weather in the background.
+Panel de Widgets	Widgets panel
+Panel de noticias y clima.	News and weather panel.
+Enlace Móvil	Phone Link
+Conecta tu teléfono con el PC. Ciérralo si no lo usas.	Connects your phone to the PC. Close it if you don't use it.
+Continuar entre dispositivos	Cross-device resume
+Retoma en el PC lo que hacías en el móvil.	Picks up on the PC what you were doing on your phone.
+Servicio entre dispositivos	Cross-device service
+Conecta tu teléfono con el PC.	Connects your phone to the PC.
+Superposición para grabar juegos. Se abre con Win+G.	Overlay for recording games. Opens with Win+G.
+Xbox Game Bar (auxiliar)	Xbox Game Bar (helper)
+Apoyo de la Game Bar.	Game Bar helper.
+Xbox (auxiliar)	Xbox (helper)
+Apoyo de la app de Xbox.	Xbox app helper.
+App de Xbox	Xbox app
+Tienda y biblioteca de juegos.	Game store and library.
+Configuración	Settings
+La app de Configuración. Windows la deja abierta en segundo plano.	The Settings app. Windows leaves it open in the background.
+Fotos	Photos
+Visor de imágenes.	Image viewer.
+Calculadora	Calculator
+La calculadora de Windows.	The Windows calculator.
+Tienda de aplicaciones.	App store.
+Reproductor multimedia	Media Player
+Reproduce música y video.	Plays music and video.
+Administrador de tareas	Task Manager
+El administrador de tareas clásico.	The classic task manager.
+Sincroniza tus archivos con la nube. Al cerrarlo se pausa hasta reabrirlo.	Syncs your files with the cloud. Closing it pauses sync until you reopen it.
+Bloc de notas	Notepad
+Editor de texto.	Text editor.
+Puede tener un dibujo sin guardar.	It may have an unsaved drawing.
+Símbolo del sistema	Command Prompt
+Consola: puede haber una tarea en marcha.	Console: there may be a task running.
+Consola	Console
+Ventana de consola de otro programa.	Console window of another program.
+Chat y reuniones. No recibirás avisos mientras esté cerrado.	Chat and meetings. You won't get notifications while it's closed.
+Chat y voz. Si estás en una llamada, se cortará.	Chat and voice. If you're in a call, it will be cut off.
+Chat de trabajo. No recibirás avisos mientras esté cerrado.	Work chat. You won't get notifications while it's closed.
+Mensajería. Los mensajes te seguirán llegando al móvil.	Messaging. You'll still get messages on your phone.
+Mensajería privada.	Private messaging.
+Llamadas y chat.	Calls and chat.
+Videollamadas. Si estás en una reunión, saldrás de ella.	Video calls. If you're in a meeting, you'll leave it.
+Correo. Puede haber un mensaje a medio escribir.	Email. There may be a half-written message.
+Música. Se detendrá lo que esté sonando.	Music. Whatever is playing will stop.
+Música y sincronización con iPhone.	Music and iPhone sync.
+Reproductor de video.	Video player.
+Tienda de juegos. Ciérralo si no estás jugando ni descargando.	Game store. Close it if you're not playing or downloading.
+Steam (navegador interno)	Steam (internal browser)
+Páginas de la tienda de Steam. Steam lo reabre si hace falta.	Steam store pages. Steam reopens it if needed.
+Epic Games (navegador interno)	Epic Games (internal browser)
+Páginas de la tienda de Epic.	Epic store pages.
+Tienda de juegos de EA.	EA's game store.
+Tienda de juegos de Ubisoft.	Ubisoft's game store.
+Tienda de juegos de Blizzard.	Blizzard's game store.
+Lanzador de juegos de Riot. Ciérralo si no estás jugando.	Riot's game launcher. Close it if you're not playing.
+Tienda de juegos de GOG.	GOG's game store.
+Riot Vanguard (bandeja)	Riot Vanguard (tray)
+Antitrampas. Si lo cierras, tendrás que reiniciar para jugar.	Anti-cheat. If you close it, you'll have to restart to play.
+Navegador. Al reabrirlo puedes recuperar las pestañas con Ctrl+Shift+T.	Browser. After reopening it you can restore your tabs with Ctrl+Shift+T.
+Navegador. Puedes restaurar la sesión anterior desde su menú.	Browser. You can restore the previous session from its menu.
+Componente web de Edge	Edge web component
+Muestra contenido web dentro de otra aplicación.	Shows web content inside another app.
+Guarda tus documentos antes de cerrarlo.	Save your documents before closing it.
+Guarda tus hojas antes de cerrarlo.	Save your sheets before closing it.
+Guarda tu presentación antes de cerrarlo.	Save your presentation before closing it.
+Notas. Se sincronizan solas.	Notes. They sync on their own.
+Editor de código. Al cerrarlo se detienen sus terminales.	Code editor. Closing it stops its terminals.
+Entorno de desarrollo. Guarda antes de cerrarlo.	Development environment. Save before closing it.
+Asistente de IA. Puede tener una tarea en marcha.	AI assistant. It may have a task running.
+Notas. Guarda automáticamente.	Notes. Saves automatically.
+Notas. Guarda automáticamente en la nube.	Notes. Saves to the cloud automatically.
+Guarda tu proyecto antes de cerrarlo.	Save your project before closing it.
+Contenedores. Al cerrarlo se detienen los que estén en marcha.	Containers. Closing it stops any that are running.
+Docker (motor)	Docker (engine)
+Motor de contenedores: se detendrán los que estén en marcha.	Container engine: any running containers will stop.
+Modelos de IA locales. Se cortará la respuesta que esté generando.	Local AI models. Any answer being generated will be cut off.
+Ollama (bandeja)	Ollama (tray)
+Icono de Ollama junto al reloj.	Ollama's icon next to the clock.
+Modelos de IA locales. Ocupan mucha memoria al cargarse.	Local AI models. They take a lot of memory when loaded.
+Grabación y directos. Si estás grabando, perderás la grabación.	Recording and streaming. If you're recording, you'll lose the recording.
+Terminal de Windows	Windows Terminal
+Servidor o herramienta de desarrollo en marcha.	A running server or development tool.
+Un script de Python en marcha.	A running Python script.
+Python (segundo plano)	Python (background)
+Un script de Python sin ventana.	A Python script with no window.
+Un programa de Java en marcha.	A running Java program.
+Sincroniza con la nube. Al cerrarlo desaparece su unidad hasta reabrirlo.	Syncs with the cloud. Closing it removes its drive until you reopen it.
+Sincroniza con la nube. Al cerrarlo se pausa hasta reabrirlo.	Syncs with the cloud. Closing it pauses sync until you reopen it.
+Sincroniza fotos y archivos de Apple.	Syncs Apple photos and files.
+Fotos de iCloud	iCloud Photos
+Sincroniza tus fotos de Apple.	Syncs your Apple photos.
+Sincroniza archivos de Apple.	Syncs Apple files.
+Panel de Adobe. Tus programas de Adobe funcionan sin él.	Adobe panel. Your Adobe programs work without it.
+Adobe Creative Cloud (auxiliar)	Adobe Creative Cloud (helper)
+Interfaz del panel de Adobe.	Interface of the Adobe panel.
+Plantillas y extras de Adobe. No es necesario.	Adobe templates and extras. Not needed.
+Bibliotecas de Adobe	Adobe Libraries
+Sincroniza bibliotecas de Adobe.	Syncs Adobe libraries.
+Sincroniza comentarios de PDF. No es necesario.	Syncs PDF comments. Not needed.
+Adobe Acrobat (bandeja)	Adobe Acrobat (tray)
+Acceso rápido de Acrobat. No es necesario.	Acrobat quick access. Not needed.
+Actualizador de Google	Google updater
+Busca actualizaciones. Se ejecuta solo cuando toca.	Checks for updates. Runs on its own when due.
+Actualizador de Java	Java updater
+Busca actualizaciones de Java.	Checks for Java updates.
+Panel de ajustes de la gráfica. El driver funciona sin él.	Graphics settings panel. The driver works without it.
+Superposición para grabar juegos (Alt+Z). El driver funciona sin ella.	Overlay for recording games (Alt+Z). The driver works without it.
+Superposición para grabar juegos (Alt+Z).	Overlay for recording games (Alt+Z).
+NVIDIA (auxiliar web)	NVIDIA (web helper)
+Apoyo de GeForce Experience.	GeForce Experience helper.
+Servicios de NVIDIA	NVIDIA services
+Apoyo del driver de la gráfica.	Graphics driver helper.
+Pantalla NVIDIA	NVIDIA display
+Parte del driver de la gráfica.	Part of the graphics driver.
+Luces y macros de Razer. El dispositivo funciona sin él.	Razer lights and macros. The device works without it.
+Ajustes de Logitech. El dispositivo funciona sin la ventana.	Logitech settings. The device works without the window.
+Logitech G HUB (agente)	Logitech G HUB (agent)
+Aplica perfiles y macros de Logitech.	Applies Logitech profiles and macros.
+Controla luces y ventiladores Corsair. Podrían volver a su ajuste base.	Controls Corsair lights and fans. They may go back to their default setting.
+Fondo de pantalla animado.	Animated wallpaper.
+Vigilancia en segundo plano. No es necesaria.	Background monitoring. Not needed.
+Utilidades de Microsoft. Dejarán de funcionar sus atajos.	Microsoft utilities. Their shortcuts will stop working.
+Precarga programas en RAM. En un SSD casi no se nota si lo detienes.	Preloads programs into RAM. On an SSD you'll barely notice if you stop it.
+Indexa archivos. Sin él, buscar en carpetas y Outlook es más lento.	Indexes files. Without it, searching folders and Outlook is slower.
+Telemetría	Telemetry
+Envía datos de uso a Microsoft. No hace falta para usar el PC.	Sends usage data to Microsoft. Not needed to use the PC.
+Mapas descargados	Downloaded maps
+Solo sirve si usas mapas sin conexión.	Only useful if you use offline maps.
+Inicio de sesión de Xbox	Xbox sign-in
+Solo hace falta si juegas con cuenta de Xbox.	Only needed if you play with an Xbox account.
+Partidas de Xbox	Xbox saved games
+Guarda partidas de Xbox en la nube.	Saves Xbox games to the cloud.
+Red de Xbox	Xbox networking
+Multijugador de Xbox Live.	Xbox Live multiplayer.
+Accesorios de Xbox	Xbox accessories
+Solo hace falta con mandos o accesorios Xbox.	Only needed with Xbox controllers or accessories.
+Impresión	Printing
+Detenlo solo si no usas impresora ni «Imprimir a PDF».	Stop it only if you don't use a printer or “Print to PDF”.
+Envío de faxes.	Sends faxes.
+Modo demostración	Demo mode
+Solo se usa en tiendas.	Only used in stores.
+Informe de errores	Error reporting
+Envía informes de fallos a Microsoft.	Sends crash reports to Microsoft.
+Ventanas e imágenes de Windows	Windows and images
+Gráficos de ventanas, iconos y fuentes.	Window, icon and font graphics.
+Memoria para dispositivos (DMA)	Device memory (DMA)
+Zonas que red, sonido y discos leen directamente.	Areas that network, sound and disks read directly.
+Registro de eventos de Windows	Windows event tracing
+Diagnóstico que usan Windows y los drivers.	Diagnostics used by Windows and drivers.
+Sistema de archivos	File system
+Índices de los archivos y carpetas abiertos.	Indexes of open files and folders.
+Ajustes del sistema y de los programas.	System and program settings.
+Gestor de memoria	Memory manager
+Cómo se reparte la RAM entre los procesos.	How RAM is split between processes.
+Procesos e hilos	Processes and threads
+Fichas de todo lo que está en marcha.	Records of everything that's running.
+Extensión	Extension
+Pestaña o contenido web	Tab or web content
+Gráficos (GPU)	Graphics (GPU)
+Conexión de red	Network connection
+Servicio auxiliar	Helper service
+Menos del 50 %	Below 50 %
+50 a 70 %	50 to 70 %
+70 a 85 %	70 to 85 %
+85 a 95 %	85 to 95 %
+Más del 95 %	Above 95 %

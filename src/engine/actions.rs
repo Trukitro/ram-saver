@@ -11,6 +11,7 @@ use super::{
     win::{Handle, enable_privilege, wide},
 };
 use crate::journal::{self, Origin};
+use crate::lang::{t, tr};
 use std::{
     ffi::c_void,
     mem::size_of,
@@ -27,8 +28,8 @@ use windows_sys::Win32::{
             MEMORY_PRIORITY_INFORMATION, MEMORY_PRIORITY_LOW, MEMORY_PRIORITY_NORMAL,
             PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
             PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
-            PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ProcessMemoryPriority,
-            ProcessPowerThrottling, SetProcessInformation, TerminateProcess, WaitForSingleObject,
+            PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ProcessMemoryPriority, ProcessPowerThrottling,
+            SetProcessInformation, TerminateProcess, WaitForSingleObject,
         },
     },
     UI::{
@@ -134,20 +135,27 @@ pub fn launcher(app: &App) -> String {
 pub fn launch(name: &str, target: &str) -> Outcome {
     let store = target.starts_with(r"shell:AppsFolder\");
     if target.contains('"') || !store && !std::path::Path::new(target).is_file() {
-        return failed(format!("No se encontró {name}: puede que se haya actualizado o desinstalado."));
+        return failed(
+            tr!("No se encontró {name}: puede que se haya actualizado o desinstalado." => "{name} wasn't found: it may have been updated or uninstalled."),
+        );
     }
     // A través del Explorador: así se abre sin permisos de administrador aunque RAM Saver los tenga.
     use std::os::windows::process::CommandExt;
     match std::process::Command::new("explorer.exe").raw_arg(format!("\"{target}\"")).spawn() {
-        Ok(_) => done(format!("Abriendo {name}…")),
-        Err(e) => failed(format!("No se pudo abrir {name}: {e}")),
+        Ok(_) => done(tr!("Abriendo {name}…" => "Opening {name}…")),
+        Err(e) => failed(tr!("No se pudo abrir {name}: {e}" => "Couldn't open {name}: {e}")),
     }
 }
 
 /// Devuelve también los bytes recuperados.
 fn close_inner(app: &App, force: bool) -> (Outcome, u64) {
     if app.safety == Safety::Protected || app.members.iter().any(|m| is_critical(m.target.pid)) {
-        return (failed(format!("{} está protegido: cerrarlo podría bloquear Windows.", app.name)), 0);
+        return (
+            failed(
+                tr!("{} está protegido: cerrarlo podría bloquear Windows." => "{} is protected: closing it could freeze Windows.", app.name),
+            ),
+            0,
+        );
     }
     let targets = app.targets();
     let closed_at = note_closed(&app.key);
@@ -168,8 +176,7 @@ fn close_inner(app: &App, force: bool) -> (Outcome, u64) {
             sleep(Duration::from_millis(150));
         }
         if has_open_window(&app.hwnds) {
-            let message =
-                format!("{} sigue abierto: puede estar preguntándote si quieres guardar. Mira su ventana.", app.name);
+            let message = tr!("{} sigue abierto: puede estar preguntándote si quieres guardar. Mira su ventana." => "{} is still open: it may be asking whether to save. Check its window.", app.name);
             return (failed(message), 0);
         }
     }
@@ -183,13 +190,22 @@ fn close_inner(app: &App, force: bool) -> (Outcome, u64) {
     let alive = targets.iter().filter(|&&t| is_alive(t)).count();
     let freed: u64 = targets.iter().filter(|&&t| !is_alive(t)).map(|t| t.private).sum();
     let outcome = if alive == 0 && !app.path.is_empty() && reopened(app, closed_at) {
-        return (failed(format!("{} se cerró, pero se volvió a abrir solo: otro programa lo mantiene activo. Desactívalo en sus ajustes.", app.name)), 0);
+        return (
+            failed(
+                tr!("{} se cerró, pero se volvió a abrir solo: otro programa lo mantiene activo. Desactívalo en sus ajustes." => "{} closed but reopened on its own: another program keeps it running. Turn it off in its settings.", app.name),
+            ),
+            0,
+        );
     } else if alive == 0 {
-        done(format!("{} cerrado. Recuperaste {}.", app.name, human(freed)))
+        done(tr!("{} cerrado. Recuperaste {}." => "{} closed. You got back {}.", app.name, human(freed)))
     } else if alive < targets.len() {
-        done(format!("{} cerrado en parte: {} recuperados, {alive} procesos siguen activos.", app.name, human(freed)))
+        done(
+            tr!("{} cerrado en parte: {} recuperados, {alive} procesos siguen activos." => "{} partly closed: {} recovered, {alive} processes still running.", app.name, human(freed)),
+        )
     } else {
-        failed(format!("Windows no permitió cerrar {}. Prueba como administrador.", app.name))
+        failed(
+            tr!("Windows no permitió cerrar {}. Prueba como administrador." => "Windows didn't allow closing {}. Try as administrator.", app.name),
+        )
     };
     (outcome, freed)
 }
@@ -210,16 +226,18 @@ pub fn close_many(apps: &[App], origin: Origin) -> Outcome {
     let freed: u64 = outcomes.iter().filter(|o| o.2).map(|o| o.1).sum();
     let open: Vec<&str> = outcomes.iter().filter(|o| !o.2).map(|o| o.0.as_str()).collect();
     match (freed, open.is_empty()) {
-        (_, true) => done(format!("Listo: recuperaste {}.", human(before))),
-        (0, _) => failed(format!("No se pudo cerrar: {}.", open.join(", "))),
-        _ => done(format!("Recuperaste {}. Siguen abiertos: {}.", human(freed), open.join(", "))),
+        (_, true) => done(tr!("Listo: recuperaste {}." => "Done: you got back {}.", human(before))),
+        (0, _) => failed(tr!("No se pudo cerrar: {}." => "Couldn't close: {}.", open.join(", "))),
+        _ => done(
+            tr!("Recuperaste {}. Siguen abiertos: {}." => "You got back {}. Still open: {}.", human(freed), open.join(", ")),
+        ),
     }
 }
 
 /// Finaliza un único proceso de un programa.
 pub fn end_process(app: &App, pid: u32) -> Outcome {
     let Some(m) = app.members.iter().find(|m| m.target.pid == pid) else {
-        return failed("Ese proceso ya no existe.");
+        return failed(t("Ese proceso ya no existe.", "That process no longer exists."));
     };
     // Sin clave ni ruta: que el programa repare una de sus partes no es «reabrirse».
     let one = App {
@@ -245,16 +263,15 @@ fn trim(targets: &[Target]) {
 /// recupera cuando falta memoria. Es reversible y no cierra nada.
 pub fn set_efficiency(app: &App, on: bool) -> Outcome {
     if app.safety == Safety::Protected {
-        return failed(format!("{} está protegido.", app.name));
+        return failed(tr!("{} está protegido." => "{} is protected.", app.name));
     }
     let power = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
         StateMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
     };
-    let mem = MEMORY_PRIORITY_INFORMATION {
-        MemoryPriority: if on { MEMORY_PRIORITY_LOW } else { MEMORY_PRIORITY_NORMAL },
-    };
+    let mem =
+        MEMORY_PRIORITY_INFORMATION { MemoryPriority: if on { MEMORY_PRIORITY_LOW } else { MEMORY_PRIORITY_NORMAL } };
     let mut changed = 0;
     for t in app.targets() {
         let Some(h) = open_verified(t, PROCESS_SET_INFORMATION) else { continue };
@@ -274,9 +291,13 @@ pub fn set_efficiency(app: &App, on: bool) -> Outcome {
         changed += (ok != 0) as usize;
     }
     match (changed, on) {
-        (0, _) => failed(format!("Windows no permitió cambiar {}. Prueba como administrador.", app.name)),
-        (_, true) => done(format!("{} en modo eficiente: cederá su memoria antes que el resto.", app.name)),
-        (_, false) => done(format!("{} vuelve a su prioridad normal.", app.name)),
+        (0, _) => failed(
+            tr!("Windows no permitió cambiar {}. Prueba como administrador." => "Windows didn't allow changing {}. Try as administrator.", app.name),
+        ),
+        (_, true) => done(
+            tr!("{} en modo eficiente: cederá su memoria antes que el resto." => "{} is in efficiency mode: it will give up its memory before the rest.", app.name),
+        ),
+        (_, false) => done(tr!("{} vuelve a su prioridad normal." => "{} is back to its normal priority.", app.name)),
     }
 }
 
@@ -301,7 +322,10 @@ pub fn optimize(level: Level, apps: &[App]) -> Outcome {
 
     if level != Level::Gentle {
         if !enable_privilege("SeProfileSingleProcessPrivilege") {
-            return failed("Este nivel necesita abrir RAM Saver como administrador.");
+            return failed(t(
+                "Este nivel necesita abrir RAM Saver como administrador.",
+                "This level requires opening RAM Saver as administrator.",
+            ));
         }
         let commands: &[u32] =
             if level == Level::Deep { &[PURGE_LOW_PRIORITY_STANDBY] } else { &[FLUSH_MODIFIED, PURGE_STANDBY] };
@@ -314,7 +338,9 @@ pub fn optimize(level: Level, apps: &[App]) -> Outcome {
                 )
             };
             if status < 0 {
-                return failed(format!("Windows rechazó la limpieza de caché (0x{:08X}).", status as u32));
+                return failed(
+                    tr!("Windows rechazó la limpieza de caché (0x{:08X})." => "Windows rejected clearing the cache (0x{:08X}).", status as u32),
+                );
             }
         }
     }
@@ -325,11 +351,14 @@ pub fn optimize(level: Level, apps: &[App]) -> Outcome {
     let gained = after.available.saturating_sub(before.available);
     let dropped_cache = before.cached.saturating_sub(after.cached);
     if gained > 20 * MB {
-        done(format!("Memoria disponible: {} más que antes.", human(gained)))
+        done(tr!("Memoria disponible: {} más que antes." => "Available memory: {} more than before.", human(gained)))
     } else if level != Level::Gentle && dropped_cache > 20 * MB {
-        done(format!("Se vaciaron {} de caché.", human(dropped_cache)))
+        done(tr!("Se vaciaron {} de caché." => "Cleared {} of cache.", human(dropped_cache)))
     } else {
-        done("Ya estaba bien: no había memoria que mereciera la pena liberar.")
+        done(t(
+            "Ya estaba bien: no había memoria que mereciera la pena liberar.",
+            "It was already fine: there was no memory worth freeing.",
+        ))
     }
 }
 
@@ -374,7 +403,8 @@ mod tests {
 
     /// Lanza un proceso inofensivo propio y devuelve su App.
     fn victim() -> (std::process::Child, App) {
-        let child = Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let child =
+            Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         sleep(Duration::from_millis(300));
         let snap = Analyzer::new().snapshot();
         let mut app = snap.apps.into_iter().find(|a| a.members.iter().any(|m| m.target.pid == child.id())).unwrap();
@@ -417,7 +447,8 @@ mod tests {
 
     #[test]
     fn trimming_returns_idle_memory() {
-        let script = "$x = New-Object byte[] 200MB; for ($i=0; $i -lt $x.Length; $i+=4096) { $x[$i]=1 }; Start-Sleep 60";
+        let script =
+            "$x = New-Object byte[] 200MB; for ($i=0; $i -lt $x.Length; $i+=4096) { $x[$i]=1 }; Start-Sleep 60";
         let mut child = Command::new("powershell").args(["-NoProfile", "-Command", script]).spawn().unwrap();
         let mut analyzer = Analyzer::new();
         let mut find = || {

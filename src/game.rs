@@ -4,6 +4,7 @@
 //! Lo que hay que restaurar se guarda en disco según se va cerrando: si la app o el PC
 //! se apagan a mitad de partida, se restaura la próxima vez.
 
+use crate::lang::{t, tr};
 use crate::{
     engine::{
         actions::{self, Outcome},
@@ -241,9 +242,10 @@ pub fn leave(apps: &[App]) -> (Option<Outcome>, Vec<String>) {
     }
     save(&undo);
     let outcome = match (opened.is_empty(), failed.is_empty()) {
-        (true, true) => (!freed.is_empty()).then(|| actions::done("Todo vuelve a su velocidad normal.")),
-        (false, true) => Some(actions::done(format!("Se reabrió: {}.", opened.join(", ")))),
-        _ => Some(actions::failed(format!("No se pudo reabrir: {}.", failed.join(", ")))),
+        (true, true) => (!freed.is_empty())
+            .then(|| actions::done(t("Todo vuelve a su velocidad normal.", "Everything is back to normal speed."))),
+        (false, true) => Some(actions::done(tr!("Se reabrió: {}." => "Reopened: {}.", opened.join(", ")))),
+        _ => Some(actions::failed(tr!("No se pudo reabrir: {}." => "Couldn't reopen: {}.", failed.join(", ")))),
     };
     (outcome, freed)
 }

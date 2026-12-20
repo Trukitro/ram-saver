@@ -4,7 +4,7 @@ use crate::{
     engine::win::wide,
     settings::{MINI_X, MINI_Y},
     tray,
-    ui::{MiniWindow, on_tray},
+    ui::{MiniWindow, Theme, light_theme, on_tray},
 };
 use slint::{ComponentHandle, PhysicalPosition};
 use std::{cell::RefCell, fmt::Write, mem::size_of_val, ptr::null, time::Duration};
@@ -50,6 +50,7 @@ pub fn show(reading: Option<Reading>) {
     }
     WINDOW.with_borrow(|w| {
         let Some(w) = w else { return };
+        w.global::<Theme>().set_light(light_theme());
         w.set_pct(r.pct.round() as i32);
         w.set_free(r.free.into());
         w.set_high(r.high);

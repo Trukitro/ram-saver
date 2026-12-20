@@ -1,14 +1,21 @@
 //! Utilidades comunes sobre la API de Windows.
 
-use std::{ffi::c_void, mem::size_of, ptr::{null, null_mut}};
+use std::{
+    ffi::c_void,
+    mem::size_of,
+    ptr::{null, null_mut},
+};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_NOT_ALL_ASSIGNED, GetLastError, HANDLE, LUID},
+    Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
     Security::{
-        AdjustTokenPrivileges, GetTokenInformation, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW,
-        SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY,
-        TokenElevation,
+        AdjustTokenPrivileges, GetTokenInformation, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenElevation,
     },
-    System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken},
+    System::{
+        Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
+        Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken},
+    },
     UI::{
         Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState},
         WindowsAndMessaging::{FindWindowW, SetForegroundWindow},
@@ -69,6 +76,30 @@ fn process_token(access: u32) -> Option<Handle> {
     let mut token: HANDLE = null_mut();
     let ok = unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut token) };
     (ok != 0).then_some(Handle(token))
+}
+
+/// Colores de Windows: «AppsUseLightTheme» para las ventanas, «SystemUsesLightTheme» para la barra.
+pub fn is_light(name: &str) -> bool {
+    let (mut value, mut size) = (0u32, 4u32);
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let out = &mut value as *mut u32 as *mut c_void;
+    let name = wide(name);
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, null_mut(), out, &mut size)
+    };
+    r == 0 && value == 1
+}
+
+/// Barra de título clara u oscura, sin depender del tema de Windows.
+pub fn set_title_bar(title: &str, light: bool) {
+    let dark = !light as u32;
+    unsafe {
+        let hwnd = FindWindowW(null(), wide(title).as_ptr());
+        if !hwnd.is_null() {
+            let value = &dark as *const u32 as *const c_void;
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, value, 4);
+        }
+    }
 }
 
 /// Hay un juego, un vídeo o una presentación a pantalla completa.

@@ -4,11 +4,13 @@
 //! `StartupApproved`): no se borra nada y siempre se puede volver a activar.
 
 use super::win::{from_wide, wide};
-use std::{ffi::c_void, path::PathBuf, ptr::{null, null_mut}};
-use windows_sys::Win32::{
-    Foundation::ERROR_SUCCESS,
-    System::Registry::*,
+use crate::lang::{t, tr};
+use std::{
+    ffi::c_void,
+    path::PathBuf,
+    ptr::{null, null_mut},
 };
+use windows_sys::Win32::{Foundation::ERROR_SUCCESS, System::Registry::*};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
@@ -51,7 +53,16 @@ fn values(key: &Key) -> Vec<(String, u32, Vec<u8>)> {
         let mut data_len = data.len() as u32;
         let mut kind = 0;
         let r = unsafe {
-            RegEnumValueW(key.0, i, name.as_mut_ptr(), &mut name_len, null(), &mut kind, data.as_mut_ptr(), &mut data_len)
+            RegEnumValueW(
+                key.0,
+                i,
+                name.as_mut_ptr(),
+                &mut name_len,
+                null(),
+                &mut kind,
+                data.as_mut_ptr(),
+                &mut data_len,
+            )
         };
         if r != ERROR_SUCCESS {
             break;
@@ -96,9 +107,8 @@ pub fn known_games() -> Vec<String> {
     for i in 0.. {
         let mut name = [0u16; 256];
         let mut len = name.len() as u32;
-        let r = unsafe {
-            RegEnumKeyExW(key.0, i, name.as_mut_ptr(), &mut len, null(), null_mut(), null_mut(), null_mut())
-        };
+        let r =
+            unsafe { RegEnumKeyExW(key.0, i, name.as_mut_ptr(), &mut len, null(), null_mut(), null_mut(), null_mut()) };
         if r != 0 {
             break;
         }
@@ -149,15 +159,27 @@ pub fn set_enabled(item: &StartupItem, enabled: bool) -> Result<(), String> {
     data[0] = if enabled { 2 } else { 3 };
     unsafe {
         let mut k = null_mut();
-        let mut r = RegCreateKeyExW(root(item.machine), path.as_ptr(), 0, null(), 0, KEY_SET_VALUE, null(), &mut k, null_mut());
+        let mut r =
+            RegCreateKeyExW(root(item.machine), path.as_ptr(), 0, null(), 0, KEY_SET_VALUE, null(), &mut k, null_mut());
         if r == ERROR_SUCCESS {
             let k = Key(k);
-            r = RegSetValueExW(k.0, wide(&item.id).as_ptr(), 0, REG_BINARY, data.as_ptr() as *const c_void as *const u8, 12);
+            r = RegSetValueExW(
+                k.0,
+                wide(&item.id).as_ptr(),
+                0,
+                REG_BINARY,
+                data.as_ptr() as *const c_void as *const u8,
+                12,
+            );
         }
         match r {
             ERROR_SUCCESS => Ok(()),
-            5 => Err("Este programa arranca para todos los usuarios: abre RAM Saver como administrador.".into()),
-            e => Err(format!("Windows rechazó el cambio (código {e}).")),
+            5 => Err(t(
+                "Este programa arranca para todos los usuarios: abre RAM Saver como administrador.",
+                "This program starts for all users: open RAM Saver as administrator.",
+            )
+            .into()),
+            e => Err(tr!("Windows rechazó el cambio (código {e})." => "Windows rejected the change (code {e}).")),
         }
     }
 }
@@ -179,14 +201,28 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
         let command = wide(&format!("\"{}\" {TRAY_FLAG}", exe.display()));
         let bytes = (command.len() * 2) as u32;
         // Si se desactivó desde el Administrador de tareas, también hay que volver a permitirlo.
-        let own = StartupItem { id: OWN_ID.into(), exe: String::new(), enabled: false, machine: false, approved_key: "Run" };
+        let own =
+            StartupItem { id: OWN_ID.into(), exe: String::new(), enabled: false, machine: false, approved_key: "Run" };
         set_enabled(&own, true)?;
-        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, command.as_ptr() as *const c_void, bytes) }
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                command.as_ptr() as *const c_void,
+                bytes,
+            )
+        }
     } else {
         unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) }
     };
     // 2: no existía, que es lo que se quería.
-    if status == ERROR_SUCCESS || (!on && status == 2) { Ok(()) } else { Err(format!("Windows rechazó el cambio (código {status}).")) }
+    if status == ERROR_SUCCESS || (!on && status == 2) {
+        Ok(())
+    } else {
+        Err(tr!("Windows rechazó el cambio (código {status})." => "Windows rejected the change (code {status})."))
+    }
 }
 
 #[cfg(test)]
@@ -203,13 +239,8 @@ mod tests {
     #[test]
     fn toggling_is_reversible() {
         let id = "RamSaverPrueba";
-        let item = StartupItem {
-            id: id.into(),
-            exe: String::new(),
-            enabled: true,
-            machine: false,
-            approved_key: "Run",
-        };
+        let item =
+            StartupItem { id: id.into(), exe: String::new(), enabled: true, machine: false, approved_key: "Run" };
         assert!(is_enabled(false, "Run", id));
         set_enabled(&item, false).unwrap();
         assert!(!is_enabled(false, "Run", id));

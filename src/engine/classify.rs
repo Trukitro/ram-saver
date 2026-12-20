@@ -3,6 +3,7 @@
 //! Regla de oro: ante la duda, nunca decir "seguro".
 
 use super::kb;
+use crate::lang::t;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Safety {
@@ -53,52 +54,124 @@ pub fn classify(f: &Facts) -> Verdict {
     let v = |safety, windows, reason| Verdict { safety, windows, reason, impostor: false };
 
     if f.is_self {
-        return v(Protected, false, "Es esta misma aplicación.");
+        return v(Protected, false, t("Es esta misma aplicación.", "It's this very app."));
     }
     if !f.path.is_empty() && !sys_dir && kb::CORE_NAMES.contains(&exe.as_str()) {
         return Verdict {
             safety: Caution,
             windows: false,
             impostor: true,
-            reason: "Usa el nombre de un proceso de Windows, pero está fuera de la carpeta de Windows. Analízalo con tu antivirus.",
+            reason: t(
+                "Usa el nombre de un proceso de Windows, pero está fuera de la carpeta de Windows. Analízalo con tu antivirus.",
+                "It uses the name of a Windows process but is outside the Windows folder. Scan it with your antivirus.",
+            ),
         };
     }
     if f.critical {
-        return v(Protected, true, "Windows lo marca como crítico: cerrarlo provoca una pantalla azul.");
+        return v(
+            Protected,
+            true,
+            t(
+                "Windows lo marca como crítico: cerrarlo provoca una pantalla azul.",
+                "Windows marks it as critical: closing it causes a blue screen.",
+            ),
+        );
     }
     if made_by(kb::SECURITY_VENDORS) {
-        return v(Protected, false, "Es tu programa de seguridad. Cerrarlo te deja sin protección.");
+        return v(
+            Protected,
+            false,
+            t(
+                "Es tu programa de seguridad. Cerrarlo te deja sin protección.",
+                "It's your security software. Closing it leaves you unprotected.",
+            ),
+        );
     }
 
     let windows = sys_dir || f.path.is_empty() || known.is_some_and(|k| k.windows) || is_defender(f.path);
     if let Some(k) = known {
         let reason = match k.safety {
-            Safe => "Cerrarlo no afecta a Windows. Puedes volver a abrirlo cuando quieras.",
-            Caution => "Puede tener trabajo en marcha. Guarda lo que necesites antes de cerrarlo.",
-            Protected if windows => "Windows lo necesita para funcionar bien.",
-            Protected => "El equipo lo necesita para funcionar bien.",
+            Safe => t(
+                "Cerrarlo no afecta a Windows. Puedes volver a abrirlo cuando quieras.",
+                "Closing it doesn't affect Windows. You can reopen it whenever you want.",
+            ),
+            Caution => t(
+                "Puede tener trabajo en marcha. Guarda lo que necesites antes de cerrarlo.",
+                "It may have work in progress. Save what you need before closing it.",
+            ),
+            Protected if windows => t("Windows lo necesita para funcionar bien.", "Windows needs it to work properly."),
+            Protected => t("El equipo lo necesita para funcionar bien.", "The computer needs it to work properly."),
         };
         return v(k.safety, windows, reason);
     }
     if f.path.is_empty() {
-        return v(Protected, true, "No tiene ejecutable propio: es un componente interno del sistema.");
+        return v(
+            Protected,
+            true,
+            t(
+                "No tiene ejecutable propio: es un componente interno del sistema.",
+                "It has no executable of its own: it's an internal system component.",
+            ),
+        );
     }
     if windows {
-        return v(Protected, true, "Componente de Windows. Es mejor dejar que el sistema lo gestione.");
+        return v(
+            Protected,
+            true,
+            t(
+                "Componente de Windows. Es mejor dejar que el sistema lo gestione.",
+                "Windows component. It's best to let the system manage it.",
+            ),
+        );
     }
     if f.has_service && made_by(kb::DRIVER_VENDORS) {
-        return v(Protected, false, "Forma parte de un driver. Cerrarlo puede afectar a la pantalla, el sonido o la red.");
+        return v(
+            Protected,
+            false,
+            t(
+                "Forma parte de un driver. Cerrarlo puede afectar a la pantalla, el sonido o la red.",
+                "It's part of a driver. Closing it may affect the display, sound or network.",
+            ),
+        );
     }
     if f.has_service {
-        return v(Caution, false, "Es un servicio instalado por un programa. Ese programa puede dejar de funcionar.");
+        return v(
+            Caution,
+            false,
+            t(
+                "Es un servicio instalado por un programa. Ese programa puede dejar de funcionar.",
+                "It's a service installed by a program. That program may stop working.",
+            ),
+        );
     }
     if f.has_window {
-        return v(Caution, false, "Tiene una ventana abierta. Guarda tu trabajo antes de cerrarlo.");
+        return v(
+            Caution,
+            false,
+            t(
+                "Tiene una ventana abierta. Guarda tu trabajo antes de cerrarlo.",
+                "It has an open window. Save your work before closing it.",
+            ),
+        );
     }
     if is_updater(&exe) {
-        return v(Safe, false, "Es un actualizador en segundo plano. Se volverá a ejecutar cuando haga falta.");
+        return v(
+            Safe,
+            false,
+            t(
+                "Es un actualizador en segundo plano. Se volverá a ejecutar cuando haga falta.",
+                "It's a background updater. It will run again when needed.",
+            ),
+        );
     }
-    v(Caution, false, "No lo tenemos catalogado. Ciérralo solo si sabes para qué sirve.")
+    v(
+        Caution,
+        false,
+        t(
+            "No lo tenemos catalogado. Ciérralo solo si sabes para qué sirve.",
+            "We don't have it cataloged. Close it only if you know what it's for.",
+        ),
+    )
 }
 
 fn is_updater(exe: &str) -> bool {
@@ -144,7 +217,8 @@ mod tests {
     #[test]
     fn unknown_programs_are_never_safe() {
         for (has_window, has_service) in [(false, false), (true, false), (false, true)] {
-            let v = classify(&Facts { has_window, has_service, ..facts("raro.exe", r"C:\Program Files\Raro\raro.exe") });
+            let v =
+                classify(&Facts { has_window, has_service, ..facts("raro.exe", r"C:\Program Files\Raro\raro.exe") });
             assert_eq!(v.safety, Safety::Caution);
         }
     }

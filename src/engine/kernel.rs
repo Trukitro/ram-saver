@@ -14,6 +14,7 @@ use super::{
     process::file_meta,
     win::{Handle, wide},
 };
+use crate::lang::{lookup, t, tr};
 use std::{
     cmp::Reverse,
     collections::{BTreeSet, HashMap},
@@ -69,18 +70,29 @@ impl Section {
 pub fn read(apps: &[App], shared_total: u64) -> Vec<Section> {
     let (programs, libraries) = shared_files(apps);
     let mut sections = vec![
-        Section { title: "Archivos y librerías de tus programas", tab: "Programas", items: programs },
-        Section { title: "Drivers y núcleo", tab: "Drivers", items: drivers() },
-        Section { title: "Gráficos", tab: "Gráficos", items: graphics(apps) },
-        Section { title: "Windows por dentro", tab: "Windows", items: internals(libraries) },
+        Section {
+            title: t("Archivos y librerías de tus programas", "Your programs' files and libraries"),
+            tab: t("Programas", "Programs"),
+            items: programs,
+        },
+        Section { title: t("Drivers y núcleo", "Drivers and kernel"), tab: "Drivers", items: drivers() },
+        Section { title: t("Gráficos", "Graphics"), tab: t("Gráficos", "Graphics"), items: graphics(apps) },
+        Section { title: t("Windows por dentro", "Inside Windows"), tab: "Windows", items: internals(libraries) },
     ];
     let known: u64 = sections.iter().map(Section::total).sum();
     let rest = item(
-        "Otros usos del núcleo",
-        "Suele incluir tablas de memoria, pilas de hilos, seguridad por virtualización y procesos protegidos.",
+        t("Otros usos del núcleo", "Other kernel uses"),
+        t(
+            "Suele incluir tablas de memoria, pilas de hilos, seguridad por virtualización y procesos protegidos.",
+            "Usually includes memory tables, thread stacks, virtualization-based security and protected processes.",
+        ),
         shared_total.saturating_sub(known),
     );
-    sections.push(Section { title: "Sin detalle", tab: "Sin detalle", items: vec![rest] });
+    sections.push(Section {
+        title: t("Sin detalle", "No detail"),
+        tab: t("Sin detalle", "No detail"),
+        items: vec![rest],
+    });
     sections.iter_mut().for_each(|s| s.items.retain(|i| i.bytes >= MB));
     sections.retain(|s| !s.items.is_empty());
     sections
@@ -164,13 +176,24 @@ fn shared_files(apps: &[App]) -> (Vec<Item>, u64) {
         top.dedup();
         top.truncate(2);
         let what = match top.is_empty() {
-            true => "Memoria que comparten sus procesos.".into(),
-            false => format!("Sobre todo {}.", top.join(" y ")),
+            true => t("Memoria que comparten sus procesos.", "Memory shared by its processes.").into(),
+            false => tr!("Sobre todo {}." => "Mostly {}.", top.join(t(" y ", " and "))),
         };
         items.push(Item { app_key: app.key.clone(), ..item(&app.name, what, bytes) });
     }
-    items.push(item("Usado por varios programas", format!("Sobre todo {}.", common_top.1), common));
-    (tidy(items, "Otros programas", "Suma de los que ocupan poco."), libraries)
+    items.push(item(
+        t("Usado por varios programas", "Used by several programs"),
+        tr!("Sobre todo {}." => "Mostly {}.", common_top.1),
+        common,
+    ));
+    (
+        tidy(
+            items,
+            t("Otros programas", "Other programs"),
+            t("Suma de los que ocupan poco.", "Sum of the small ones."),
+        ),
+        libraries,
+    )
 }
 
 /// Anota las páginas de archivos del proceso y devuelve cuántas compartidas no tienen archivo.
@@ -272,7 +295,8 @@ fn query(class: i32) -> Option<Vec<u64>> {
     for _ in 0..6 {
         let mut buf = vec![0u64; len / 8];
         let mut needed = 0;
-        let status = unsafe { NtQuerySystemInformation(class, buf.as_mut_ptr() as *mut c_void, len as u32, &mut needed) };
+        let status =
+            unsafe { NtQuerySystemInformation(class, buf.as_mut_ptr() as *mut c_void, len as u32, &mut needed) };
         if status >= 0 {
             return Some(buf);
         }
@@ -366,7 +390,7 @@ fn drivers() -> Vec<Item> {
     for tag in pool_tags() {
         let text = String::from_utf8_lossy(&tag.name).into_owned();
         if let Some((_, name, what)) = WINDOWS_TAGS.iter().find(|(t, ..)| text.starts_with(t)) {
-            add(item(*name, *what, tag.bytes));
+            add(item(lookup(name), lookup(what), tag.bytes));
         } else if tag.bytes >= 4 * MB {
             unknown.push(tag);
         } else {
@@ -380,21 +404,32 @@ fn drivers() -> Vec<Item> {
                 let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let meta = file_meta(&path.to_string_lossy());
                 let name = match meta.description {
-                    _ if file.eq_ignore_ascii_case("ntoskrnl.exe") => "Núcleo de Windows".into(),
+                    _ if file.eq_ignore_ascii_case("ntoskrnl.exe") => t("Núcleo de Windows", "Windows kernel").into(),
                     d if d.is_empty() => file.clone(),
                     d => d,
                 };
                 let maker = meta.company.trim_end_matches('.');
-                let what = if maker.is_empty() { format!("{file}.") } else { format!("{file}, de {maker}.") };
+                let what = if maker.is_empty() {
+                    format!("{file}.")
+                } else {
+                    tr!("{file}, de {maker}." => "{file}, by {maker}.")
+                };
                 add(item(name, what, tag.bytes));
             }
             None => {
                 let text = String::from_utf8_lossy(&tag.name).trim().to_owned();
-                add(item(format!("Driver sin identificar ({text})"), "Windows solo conoce su etiqueta interna.", tag.bytes));
+                add(item(
+                    tr!("Driver sin identificar ({text})" => "Unidentified driver ({text})"),
+                    t("Windows solo conoce su etiqueta interna.", "Windows only knows its internal tag."),
+                    tag.bytes,
+                ));
             }
         }
     }
-    let (rest, what) = ("Otros drivers y partes del núcleo", "Suma de cientos de reservas pequeñas.");
+    let (rest, what) = (
+        t("Otros drivers y partes del núcleo", "Other drivers and kernel parts"),
+        t("Suma de cientos de reservas pequeñas.", "Sum of hundreds of small allocations."),
+    );
     let mut items = tidy(groups.into_values().collect(), rest, what);
     match items.iter_mut().find(|i| i.name == rest) {
         Some(i) => i.bytes += small,
@@ -416,11 +451,20 @@ fn graphics(apps: &[App]) -> Vec<Item> {
         }
     }
     let known: u64 = by_app.values().sum();
-    let what = "RAM que la tarjeta gráfica toma prestada para este programa.";
-    let mut items: Vec<Item> =
-        by_app.into_iter().map(|(i, b)| Item { app_key: apps[i].key.clone(), ..item(&apps[i].name, what, b) }).collect();
-    items.push(item("Driver gráfico", "RAM que reserva para sí mismo.", total.saturating_sub(known)));
-    tidy(items, "Otros", "Suma de los que usan poco.")
+    let what = t(
+        "RAM que la tarjeta gráfica toma prestada para este programa.",
+        "RAM the graphics card borrows for this program.",
+    );
+    let mut items: Vec<Item> = by_app
+        .into_iter()
+        .map(|(i, b)| Item { app_key: apps[i].key.clone(), ..item(&apps[i].name, what, b) })
+        .collect();
+    items.push(item(
+        t("Driver gráfico", "Graphics driver"),
+        t("RAM que reserva para sí mismo.", "RAM it reserves for itself."),
+        total.saturating_sub(known),
+    ));
+    tidy(items, t("Otros", "Others"), t("Suma de los que usan poco.", "Sum of the ones that use little."))
 }
 
 /// Contador de rendimiento de Windows, por su nombre en inglés (vale en cualquier idioma).
@@ -468,16 +512,41 @@ fn internals(libraries: u64) -> Vec<Item> {
     let bytes = |i: usize| perf[i] as u64 * PAGE;
     let memory = memory::read();
     let mut items = vec![
-        item("Librerías de Windows", "Código común que usan casi todos los programas. Se carga una sola vez.", libraries),
         item(
-            "Cambios pendientes de guardar",
-            "Datos que Windows escribirá en el disco. El nivel Completa de Optimizar los guarda ya.",
+            t("Librerías de Windows", "Windows libraries"),
+            t(
+                "Código común que usan casi todos los programas. Se carga una sola vez.",
+                "Common code used by almost every program. Loaded only once.",
+            ),
+            libraries,
+        ),
+        item(
+            t("Cambios pendientes de guardar", "Changes waiting to be saved"),
+            t(
+                "Datos que Windows escribirá en el disco. El nivel Completa de Optimizar los guarda ya.",
+                "Data Windows will write to disk. The Full level in Optimize saves it now.",
+            ),
             memory.modified,
         ),
-        item("Archivos en uso por Windows", "La parte de la caché que está trabajando ahora.", bytes(CACHE)),
+        item(
+            t("Archivos en uso por Windows", "Files in use by Windows"),
+            t("La parte de la caché que está trabajando ahora.", "The part of the cache working right now."),
+            bytes(CACHE),
+        ),
         // Windows guarda una ficha de 48 bytes por cada página de 4 KB.
-        item("Inventario de la RAM", "Una ficha por cada trozo de memoria. Depende de la RAM instalada.", memory.total / PAGE * 48),
-        item("Código del núcleo y los drivers", "Los programas del propio sistema.", bytes(CODE) + bytes(DRIVERS)),
+        item(
+            t("Inventario de la RAM", "RAM inventory"),
+            t(
+                "Una ficha por cada trozo de memoria. Depende de la RAM instalada.",
+                "A record for each chunk of memory. Depends on the installed RAM.",
+            ),
+            memory.total / PAGE * 48,
+        ),
+        item(
+            t("Código del núcleo y los drivers", "Kernel and driver code"),
+            t("Los programas del propio sistema.", "The system's own programs."),
+            bytes(CODE) + bytes(DRIVERS),
+        ),
     ];
     items.sort_by_key(|i| Reverse(i.bytes));
     items

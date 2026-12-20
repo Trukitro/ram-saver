@@ -1,6 +1,7 @@
 //! Reglas por programa: avisar, poner en modo eficiente o cerrar cuando usa demasiada
 //! RAM o lleva rato sin usarse; y la lista de los que nunca se deben cerrar.
 
+use crate::lang::{t, tr};
 use crate::{
     clock,
     engine::{
@@ -54,30 +55,32 @@ pub struct Rule {
 impl Rule {
     /// Una regla sin condiciones actuaría siempre: no vale.
     fn acts(&self) -> bool {
-        self.action != Action::None && (self.mem_mb > 0 || self.idle_min > 0) && !(self.keep && self.action == Action::Close)
+        self.action != Action::None
+            && (self.mem_mb > 0 || self.idle_min > 0)
+            && !(self.keep && self.action == Action::Close)
     }
 
     /// «Cerrar si supera 1.0 GB y lleva 30 min sin usarse».
     pub fn describe(&self) -> String {
         let verb = match self.action {
-            Action::Warn => "Avisar",
-            Action::Efficient => "Modo eficiente",
-            Action::Close => "Cerrar",
+            Action::Warn => t("Avisar", "Notify"),
+            Action::Efficient => t("Modo eficiente", "Efficiency mode"),
+            Action::Close => t("Cerrar", "Close"),
             Action::None => "",
         };
         let mut when = Vec::new();
         if self.mem_mb > 0 {
-            when.push(format!("supera {}", human(self.mem_mb as u64 * MB)));
+            when.push(tr!("supera {}" => "it uses over {}", human(self.mem_mb as u64 * MB)));
         }
         if self.idle_min > 0 {
-            when.push(format!("lleva {} sin usarse", clock::span(self.idle_min)));
+            when.push(tr!("lleva {} sin usarse" => "it's unused for {}", clock::span(self.idle_min)));
         }
         let mut out = Vec::new();
         if self.keep {
-            out.push("Nunca cerrar".to_owned());
+            out.push(t("Nunca cerrar", "Never close").to_owned());
         }
         if self.acts() {
-            out.push(format!("{verb} si {}", when.join(" y ")));
+            out.push(tr!("{verb} si {}" => "{verb} if {}", when.join(t(" y ", " and "))));
         }
         out.join(" · ")
     }
@@ -165,7 +168,8 @@ impl Watch {
         for rule in rules.iter().filter(|r| r.acts()) {
             let app = apps.iter().find(|a| a.key == rule.key);
             let seen = app.map(|_| *self.first_seen.entry(rule.key.clone()).or_insert(now));
-            let Some(app) = app.filter(|a| applies(rule, a, seen.map_or(0, |s| now.duration_since(s).as_secs()))) else {
+            let Some(app) = app.filter(|a| applies(rule, a, seen.map_or(0, |s| now.duration_since(s).as_secs())))
+            else {
                 self.since.remove(&rule.key);
                 continue;
             };
@@ -201,7 +205,13 @@ mod tests {
     use super::*;
 
     fn app(mb: u64) -> App {
-        App { key: "app:x.exe".into(), private: mb * MB, safety: Safety::Caution, idle_secs: Some(0), ..Default::default() }
+        App {
+            key: "app:x.exe".into(),
+            private: mb * MB,
+            safety: Safety::Caution,
+            idle_secs: Some(0),
+            ..Default::default()
+        }
     }
 
     fn rule(action: Action, mem_mb: u32, idle_min: u32) -> Rule {

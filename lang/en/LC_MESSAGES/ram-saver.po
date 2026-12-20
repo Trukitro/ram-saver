@@ -1,0 +1,493 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Seguro"
+msgstr "Safe"
+
+msgid "Revisar"
+msgstr "Check first"
+
+msgid "Protegido"
+msgstr "Protected"
+
+msgid "Resumen"
+msgstr "Overview"
+
+msgid "Mapa"
+msgstr "Map"
+
+msgid "Historial"
+msgstr "History"
+
+msgid "Tus programas"
+msgstr "Your programs"
+
+msgid "Núcleo y compartida"
+msgstr "Kernel and shared"
+
+msgid "Arranque"
+msgstr "Startup"
+
+msgid "Optimizar"
+msgstr "Optimize"
+
+msgid "Automático"
+msgstr "Automatic"
+
+msgid "Ajustes"
+msgstr "Settings"
+
+msgid "Hay una versión nueva."
+msgstr "A new version is available."
+
+msgid "Actualizar a {}"
+msgstr "Update to {}"
+
+msgid "Algunas acciones necesitan permisos de administrador."
+msgstr "Some actions need administrator rights."
+
+msgid "Abrir como admin"
+msgstr "Open as admin"
+
+msgid "Administrador"
+msgstr "Administrator"
+
+msgid "Esta app usa {}"
+msgstr "This app uses {}"
+
+msgid "ahora"
+msgstr "now"
+
+msgid "hace {} s"
+msgstr "{} s ago"
+
+msgid "RAM en uso {} por ciento"
+msgstr "RAM in use: {} percent"
+
+msgid "Liberar {}"
+msgstr "Free up {}"
+
+msgid "Nada que liberar"
+msgstr "Nothing to free up"
+
+msgid "Lo que más puedes controlar"
+msgstr "What you control the most"
+
+msgid "Procesos del sistema"
+msgstr "System processes"
+
+msgid "Caché"
+msgstr "Cache"
+
+msgid "Disponible: se cede al instante"
+msgstr "Available: released instantly"
+
+msgid "Libre"
+msgstr "Free"
+
+msgid "Sin usar ahora mismo"
+msgstr "Not in use right now"
+
+msgid "Qué puedes hacer ahora"
+msgstr "What you can do now"
+
+msgid "Todo en orden. No hay nada que convenga cerrar."
+msgstr "All good. There is nothing worth closing."
+
+msgid "Analizando tu PC…"
+msgstr "Checking your PC…"
+
+msgid "Uso de RAM reciente"
+msgstr "Recent RAM usage"
+
+msgid "Regla para {}"
+msgstr "Rule for {}"
+
+msgid "Nunca cerrar"
+msgstr "Never close"
+
+msgid "No se sugerirá ni entrará en el cierre rápido."
+msgstr "It won't be suggested or included in quick close."
+
+msgid "Qué hacer"
+msgstr "What to do"
+
+msgid "Nada"
+msgstr "Nothing"
+
+msgid "Avisarme"
+msgstr "Notify me"
+
+msgid "Modo eficiente"
+msgstr "Efficiency mode"
+
+msgid "Cerrarlo"
+msgstr "Close it"
+
+msgid "Si usa más de"
+msgstr "If it uses more than"
+
+msgid "Da igual"
+msgstr "Any"
+
+msgid "Y lleva sin usarse más de"
+msgstr "And hasn't been used for"
+
+msgid "Elige cuánta RAM o cuánto tiempo sin usarse."
+msgstr "Choose how much RAM or how long unused."
+
+msgid "Nunca se cierra mientras lo usas, suena o está en llamada. Si pregunta por guardar, se queda abierto."
+msgstr "It's never closed while you use it, it plays sound or it's in a call. If it asks to save, it stays open."
+
+msgid "Cede su RAM primero, sin cerrarse. Dura hasta que se cierre."
+msgstr "Gives up its RAM first without closing. Lasts until it closes."
+
+msgid "Recibirás un aviso de Windows, como mucho cada 30 minutos."
+msgstr "You'll get a Windows notification, at most every 30 minutes."
+
+msgid "Cancelar"
+msgstr "Cancel"
+
+msgid "Guardar"
+msgstr "Save"
+
+msgid "Elegir"
+msgstr "Choose"
+
+msgid "Lo que RAM Saver hace por ti mientras está abierto o en la bandeja."
+msgstr "What RAM Saver does for you while it's open or in the tray."
+
+msgid "Modo juego"
+msgstr "Game mode"
+
+msgid "Al abrir un juego cierra o frena lo que elijas, y al salir lo deja como estaba. No toca lo que suena ni una llamada."
+msgstr "When a game starts it closes or slows down what you choose, and restores it when you quit. It leaves sound and calls alone."
+
+msgid "Restaurar ya"
+msgstr "Restore now"
+
+msgid "Cerrar al jugar"
+msgstr "Close while gaming"
+
+msgid "Nada elegido. Se vuelven a abrir al salir del juego."
+msgstr "Nothing chosen. They reopen when you quit the game."
+
+msgid "Frenar al jugar"
+msgstr "Slow down while gaming"
+
+msgid "Nada elegido. Siguen abiertos, pero ceden su RAM y su CPU."
+msgstr "Nothing chosen. They stay open but give up RAM and CPU."
+
+msgid "Juegos añadidos a mano"
+msgstr "Games added by hand"
+
+msgid "Se reconocen solos los de Steam, Epic, GOG, Xbox, EA, Ubisoft y Riot. Añade aquí los que falten."
+msgstr "Games from Steam, Epic, GOG, Xbox, EA, Ubisoft and Riot are recognized automatically. Add any missing ones here."
+
+msgid "Reglas por programa"
+msgstr "Rules per program"
+
+msgid "Elegir programa"
+msgstr "Choose program"
+
+msgid "Aún no hay reglas. Elige un programa y pulsa «Crear» en su panel: puedes avisar, ponerlo en modo eficiente, cerrarlo solo o no cerrarlo nunca."
+msgstr "No rules yet. Choose a program and press “Create” in its panel: you can get notified, use efficiency mode, close it automatically or never close it."
+
+msgid "Cambiar"
+msgstr "Change"
+
+msgid "Quitar la regla de {}"
+msgstr "Remove the rule for {}"
+
+msgid "Límite de aviso"
+msgstr "Alert limit"
+
+msgid "24 horas"
+msgstr "24 hours"
+
+msgid "7 días"
+msgstr "7 days"
+
+msgid "30 días"
+msgstr "30 days"
+
+msgid "Borrar historial"
+msgstr "Clear history"
+
+msgid "Media"
+msgstr "Average"
+
+msgid "con RAM Saver abierto"
+msgstr "with RAM Saver open"
+
+msgid "Máximo"
+msgstr "Peak"
+
+msgid "Por encima del límite"
+msgstr "Above the limit"
+
+msgid "Límite de aviso: {} %"
+msgstr "Alert limit: {} %"
+
+msgid "Aún no hay datos. Se guarda un punto por minuto mientras RAM Saver esté abierto, también en la bandeja."
+msgstr "No data yet. One point per minute is saved while RAM Saver is open, also in the tray."
+
+msgid "Quién usó más, de media"
+msgstr "Top users, on average"
+
+msgid "Momentos críticos"
+msgstr "Critical moments"
+
+msgid "Ninguno: no pasaste del límite."
+msgstr "None: you stayed under the limit."
+
+msgid "Borrar registro"
+msgstr "Clear log"
+
+msgid "Aquí verás lo que cierre RAM Saver y podrás volver a abrirlo."
+msgstr "Here you'll see what RAM Saver closes, and you can reopen it."
+
+msgid "Reabrir"
+msgstr "Reopen"
+
+msgid "Cuánto tiempo pasas en cada nivel"
+msgstr "How long you spend at each level"
+
+msgid "Módulos instalados"
+msgstr "Installed modules"
+
+msgid "La placa base no informa de sus módulos."
+msgstr "The motherboard doesn't report its modules."
+
+msgid "Cuánta RAM has usado, quién la ocupaba y qué ha cerrado la app. Se queda en tu PC."
+msgstr "How much RAM you used, what took it and what the app closed. It stays on your PC."
+
+msgid "Uso de RAM"
+msgstr "RAM usage"
+
+msgid "Acciones"
+msgstr "Actions"
+
+msgid "¿Necesitas más RAM?"
+msgstr "Need more RAM?"
+
+msgid "Cerrar"
+msgstr "Close"
+
+msgid "24 h"
+msgstr "24 h"
+
+msgid "7 d"
+msgstr "7 d"
+
+msgid "Ver {}"
+msgstr "Show {}"
+
+msgid "Aún sin datos de este periodo"
+msgstr "No data for this period yet"
+
+msgid "Cerrar panel"
+msgstr "Close panel"
+
+msgid "Último uso"
+msgstr "Last used"
+
+msgid "Cerrar todo"
+msgstr "Close all"
+
+msgid "Forzar cierre"
+msgstr "Force close"
+
+msgid "Cede su RAM primero, sin cerrarse"
+msgstr "Gives up its RAM first, without closing"
+
+msgid "Sin regla automática"
+msgstr "No automatic rule"
+
+msgid "Crear"
+msgstr "Create"
+
+msgid "Regla automática"
+msgstr "Automatic rule"
+
+msgid "Elige qué cerrar"
+msgstr "Choose what to close"
+
+msgid "1 proceso"
+msgstr "1 process"
+
+msgid "{} procesos"
+msgstr "{} processes"
+
+msgid "Abrir ubicación"
+msgstr "Open location"
+
+msgid "Marca lo que quieras cerrar"
+msgstr "Select what to close"
+
+msgid "Cerrar selección ({})"
+msgstr "Close selection ({})"
+
+msgid "Mapa de la RAM"
+msgstr "RAM map"
+
+msgid "Cada bloque ocupa lo que usa. Haz clic en uno para ver qué es y qué puedes hacer."
+msgstr "Each block is as big as the RAM it uses. Click one to see what it is and what you can do."
+
+msgid "En uso"
+msgstr "In use"
+
+msgid "Toda la RAM"
+msgstr "All RAM"
+
+msgid "Programas que instalaste tú. Cada uno agrupa todos sus procesos."
+msgstr "Programs you installed. Each one groups all its processes."
+
+msgid "Partes del sistema. La mayoría no debe cerrarse; las opcionales están arriba."
+msgstr "Parts of the system. Most should stay open; the optional ones are at the top."
+
+msgid "Buscar"
+msgstr "Search"
+
+msgid "Todo"
+msgstr "All"
+
+msgid "No hay nada que coincida."
+msgstr "Nothing matches."
+
+msgid "Ver"
+msgstr "Show"
+
+msgid "Núcleo y compartida · {}"
+msgstr "Kernel and shared · {}"
+
+msgid "RAM que no es de un solo programa. Lo de tus programas se libera al cerrarlos; el resto lo gestiona Windows. Son cifras aproximadas."
+msgstr "RAM that doesn't belong to a single program. Your programs' share is released when you close them; Windows manages the rest. Figures are approximate."
+
+msgid "Calculando… tarda unos segundos la primera vez."
+msgstr "Calculating… it takes a few seconds the first time."
+
+msgid "{} programas se abren solos al encender el PC. Desactivar los que no usas es la forma más duradera de ahorrar RAM: no se desinstala nada y puedes volver atrás."
+msgstr "{} programs open on their own when the PC starts. Turning off the ones you don't use is the most lasting way to save RAM: nothing is uninstalled and you can undo it."
+
+msgid "Optimizar memoria"
+msgstr "Optimize memory"
+
+msgid "Libera RAM sin cerrar nada. Ojo: la caché no es desperdicio, es lo que hace que tus programas abran rápido. Vaciarla solo compensa antes de algo muy exigente."
+msgstr "Frees RAM without closing anything. Note: cache isn't waste, it's what makes your programs open fast. Clearing it only pays off before something very demanding."
+
+msgid "Suave"
+msgstr "Light"
+
+msgid "Pide a los programas en segundo plano que suelten la memoria que no están usando."
+msgstr "Asks background programs to release memory they aren't using."
+
+msgid "Para cualquier momento. Pueden tardar un instante al volver a ellos."
+msgstr "For any time. They may take a moment when you return to them."
+
+msgid "Profunda"
+msgstr "Deep"
+
+msgid "La suave, y además descarta la caché que Windows considera menos útil."
+msgstr "The light one, plus discards the cache Windows considers least useful."
+
+msgid "Cuando el PC lleva muchas horas encendido."
+msgstr "When the PC has been on for many hours."
+
+msgid "Completa"
+msgstr "Full"
+
+msgid "Guarda en disco lo pendiente y vacía toda la caché del sistema."
+msgstr "Writes pending data to disk and clears the whole system cache."
+
+msgid "Justo antes de un juego o un render. Durante unos minutos, abrir programas será más lento."
+msgstr "Right before a game or a render. For a few minutes, opening programs will be slower."
+
+msgid "Servicios de Windows opcionales"
+msgstr "Optional Windows services"
+
+msgid "Ahora mismo están en marcha. Detenerlos no los desactiva: vuelven al reiniciar el PC."
+msgstr "They're running right now. Stopping them doesn't disable them: they come back when the PC restarts."
+
+msgid "Detener"
+msgstr "Stop"
+
+msgid "RAM Saver vive en la bandeja, junto al reloj. El icono muestra cuánta RAM usas al pasar el ratón."
+msgstr "RAM Saver lives in the tray, next to the clock. Hover the icon to see how much RAM you use."
+
+msgid "Avisarme cuando la RAM se llene"
+msgstr "Notify me when RAM fills up"
+
+msgid "Un aviso de Windows si se mantiene por encima del límite. No se repite hasta que baje y vuelva a subir."
+msgstr "A Windows notification if it stays above the limit. It won't repeat until usage drops and rises again."
+
+msgid "Probar aviso"
+msgstr "Test notification"
+
+msgid "Seguir en la bandeja al cerrar la ventana"
+msgstr "Stay in the tray when the window closes"
+
+msgid "Necesario para que los avisos funcionen. Para salir del todo: clic derecho en el icono y Salir."
+msgstr "Needed for notifications to work. To quit completely: right-click the icon and choose Quit."
+
+msgid "Abrir con Windows"
+msgstr "Start with Windows"
+
+msgid "Arranca en la bandeja, sin mostrar la ventana."
+msgstr "Starts in the tray without showing the window."
+
+msgid "Porcentaje en el icono"
+msgstr "Percentage in the icon"
+
+msgid "El icono de la bandeja muestra cuánta RAM usas en lugar del logo."
+msgstr "The tray icon shows how much RAM you use instead of the logo."
+
+msgid "Widget flotante"
+msgstr "Floating widget"
+
+msgid "Una ventanita siempre visible con tu RAM. Arrástrala donde quieras; doble clic abre la app. Se oculta a pantalla completa."
+msgstr "A small always-visible window with your RAM. Drag it anywhere; double-click opens the app. It hides in full screen."
+
+msgid "Guardar el historial"
+msgstr "Save history"
+
+msgid "30 días de uso de RAM y qué programas más usaban. Se queda en tu PC y ocupa menos de 1 MB."
+msgstr "30 days of RAM usage and the top programs. It stays on your PC and takes less than 1 MB."
+
+msgid "Buscar actualizaciones"
+msgstr "Check for updates"
+
+msgid "Pregunta a GitHub una vez al día si hay versión nueva. No envía datos de tu PC y no instala nada sin que lo pidas."
+msgstr "Asks GitHub once a day for a new version. It sends no data from your PC and installs nothing unless you ask."
+
+msgid "RAM Saver {} · Hecho con Slint"
+msgstr "RAM Saver {} · Made with Slint"
+
+msgid "Buscar ahora"
+msgstr "Check now"
+
+msgid "Carpeta de datos"
+msgstr "Data folder"
+
+msgid "Página del proyecto"
+msgstr "Project page"
+
+msgid "RAM en uso {} %. Abrir RAM Saver"
+msgstr "RAM in use: {} %. Open RAM Saver"
+
+msgid "Ocultar el widget"
+msgstr "Hide the widget"
+
+msgid "Tema"
+msgstr "Theme"
+
+msgid "Claro"
+msgstr "Light"
+
+msgid "Oscuro"
+msgstr "Dark"
+
+msgid "Idioma"
+msgstr "Language"

@@ -31,6 +31,10 @@ pub static GAME_MODE: Setting = Setting::new("GameMode", 0);
 /// Dibujar el porcentaje en el icono de la bandeja en lugar del logo.
 pub static TRAY_NUMBER: Setting = Setting::new("TrayNumber", 1);
 pub static MINI: Setting = Setting::new("Mini", 0);
+/// 0: como Windows; 1: claro; 2: oscuro.
+pub static THEME: Setting = Setting::new("Theme", 0);
+/// Ver `lang`.
+pub static LANGUAGE: Setting = Setting::new("Language", crate::lang::UNDECIDED);
 /// Posición del widget en píxeles, como enteros con signo. `u32::MAX`: aún no se ha movido.
 pub static MINI_X: Setting = Setting::new("MiniX", u32::MAX);
 pub static MINI_Y: Setting = Setting::new("MiniY", u32::MAX);

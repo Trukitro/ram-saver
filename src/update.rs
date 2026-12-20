@@ -3,8 +3,14 @@
 //! Es la única conexión a Internet de la app: pregunta qué versión es la última y no
 //! envía ningún dato del PC. Nunca instala nada sin que el usuario lo pida.
 
+use crate::lang::{t, tr};
 use crate::{engine::win::wide, store};
-use std::{ffi::c_void, fs, path::PathBuf, ptr::{null, null_mut}};
+use std::{
+    ffi::c_void,
+    fs,
+    path::PathBuf,
+    ptr::{null, null_mut},
+};
 use windows_sys::Win32::{
     Networking::WinHttp::*,
     Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash},
@@ -50,10 +56,15 @@ fn newer(a: &str, b: &str) -> bool {
 pub fn download(release: &Release) -> Result<PathBuf, String> {
     let data = get(&release.url, MAX_INSTALLER)?;
     if sha256(&data) != release.sha256 {
-        return Err("La descarga no coincide con la publicada. No se instaló nada.".into());
+        return Err(t(
+            "La descarga no coincide con la publicada. No se instaló nada.",
+            "The download doesn't match the published one. Nothing was installed.",
+        )
+        .into());
     }
     let path = store::dir().join(INSTALLER);
-    fs::write(&path, data).map_err(|e| format!("No se pudo guardar la descarga: {e}"))?;
+    fs::write(&path, data)
+        .map_err(|e| tr!("No se pudo guardar la descarga: {e}" => "Couldn't save the download: {e}"))?;
     Ok(path)
 }
 
@@ -63,7 +74,7 @@ pub fn install(setup: &PathBuf) -> Result<(), String> {
         .args(["/SILENT", "/NORESTART"])
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("No se pudo abrir el instalador: {e}"))
+        .map_err(|e| tr!("No se pudo abrir el instalador: {e}" => "Couldn't open the installer: {e}"))
 }
 
 fn sha256(data: &[u8]) -> String {
@@ -82,7 +93,7 @@ impl Drop for Net {
 }
 
 fn get(url: &str, limit: usize) -> Result<Vec<u8>, String> {
-    let offline = || "No se pudo conectar con GitHub.".to_owned();
+    let offline = || t("No se pudo conectar con GitHub.", "Couldn't connect to GitHub.").to_owned();
     let rest = url.strip_prefix("https://").ok_or_else(offline)?;
     let (host, path) = rest.split_once('/').ok_or_else(offline)?;
     unsafe {
@@ -110,21 +121,23 @@ fn get(url: &str, limit: usize) -> Result<Vec<u8>, String> {
         let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
         WinHttpQueryHeaders(request.0, what, null(), &mut status as *mut u32 as *mut c_void, &mut size, null_mut());
         if status != 200 {
-            return Err(format!("GitHub respondió con el código {status}."));
+            return Err(tr!("GitHub respondió con el código {status}." => "GitHub replied with code {status}."));
         }
         let mut out = Vec::new();
         let mut chunk = vec![0u8; 64 * 1024];
         loop {
             let mut read = 0;
             if WinHttpReadData(request.0, chunk.as_mut_ptr() as *mut c_void, chunk.len() as u32, &mut read) == 0 {
-                return Err("Se cortó la descarga.".into());
+                return Err(t("Se cortó la descarga.", "The download was interrupted.").into());
             }
             if read == 0 {
                 return Ok(out);
             }
             out.extend_from_slice(&chunk[..read as usize]);
             if out.len() > limit {
-                return Err("La respuesta es más grande de lo esperado.".into());
+                return Err(
+                    t("La respuesta es más grande de lo esperado.", "The response is larger than expected.").into()
+                );
             }
         }
     }
@@ -150,9 +163,12 @@ mod tests {
     #[test]
     fn only_official_files_are_accepted() {
         let json = |url: &str| {
-            format!(r#"{{"tag_name":"v9.1.0","assets":[{{"name":"{INSTALLER}","browser_download_url":"{url}","digest":"sha256:AB"}}]}}"#)
+            format!(
+                r#"{{"tag_name":"v9.1.0","assets":[{{"name":"{INSTALLER}","browser_download_url":"{url}","digest":"sha256:AB"}}]}}"#
+            )
         };
-        let good = parse(json("https://github.com/Trukitro/ram-saver/releases/download/v9.1.0/x.exe").as_bytes()).unwrap();
+        let good =
+            parse(json("https://github.com/Trukitro/ram-saver/releases/download/v9.1.0/x.exe").as_bytes()).unwrap();
         assert_eq!((good.version.as_str(), good.sha256.as_str()), ("9.1.0", "ab"));
         assert!(parse(json("https://example.com/x.exe").as_bytes()).is_none());
         assert!(parse(b"{}").is_none());

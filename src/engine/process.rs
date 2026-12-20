@@ -16,14 +16,12 @@ use windows_sys::{
         Foundation::{HWND, LPARAM, UNICODE_STRING},
         Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
         Storage::FileSystem::{
-            GetFileVersionInfoSizeW, GetFileVersionInfoW, GetLogicalDriveStringsW, QueryDosDeviceW,
-            VerQueryValueW,
+            GetFileVersionInfoSizeW, GetFileVersionInfoW, GetLogicalDriveStringsW, QueryDosDeviceW, VerQueryValueW,
         },
         System::Threading::{IsProcessCritical, PROCESS_QUERY_LIMITED_INFORMATION},
         UI::WindowsAndMessaging::{
-            EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
-            GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow,
-            IsWindowVisible, WS_EX_TOOLWINDOW,
+            EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
+            GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible, WS_EX_TOOLWINDOW,
         },
     },
 };
@@ -330,9 +328,7 @@ pub fn file_meta(path: &str) -> FileMeta {
                 let query = wide(&format!("\\StringFileInfo\\{lang:04x}{code:04x}\\{field}"));
                 let mut ptr = null_mut();
                 let mut len = 0u32;
-                if VerQueryValueW(data.as_ptr() as *const c_void, query.as_ptr(), &mut ptr, &mut len) != 0
-                    && len > 1
-                {
+                if VerQueryValueW(data.as_ptr() as *const c_void, query.as_ptr(), &mut ptr, &mut len) != 0 && len > 1 {
                     let s = from_wide(std::slice::from_raw_parts(ptr as *const u16, len as usize));
                     if !s.trim().is_empty() {
                         return s.trim().to_owned();
@@ -384,9 +380,7 @@ fn real_owner(hwnd: HWND) -> u32 {
 fn visible_windows() -> HashMap<u32, WindowInfo> {
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> i32 {
         unsafe {
-            if IsWindowVisible(hwnd) == 0
-                || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
-            {
+            if IsWindowVisible(hwnd) == 0 || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0 {
                 return 1;
             }
             let mut cloaked = 0u32;

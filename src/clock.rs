@@ -1,13 +1,28 @@
 //! Fechas en hora local, en minutos desde 1970.
 
+use crate::lang::{t, tr};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
     System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
 };
 
-const DAYS: [&str; 7] = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
-const MONTHS: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const DAYS: [(&str, &str); 7] =
+    [("dom", "Sun"), ("lun", "Mon"), ("mar", "Tue"), ("mié", "Wed"), ("jue", "Thu"), ("vie", "Fri"), ("sáb", "Sat")];
+const MONTHS: [(&str, &str); 12] = [
+    ("ene", "Jan"),
+    ("feb", "Feb"),
+    ("mar", "Mar"),
+    ("abr", "Apr"),
+    ("may", "May"),
+    ("jun", "Jun"),
+    ("jul", "Jul"),
+    ("ago", "Aug"),
+    ("sep", "Sep"),
+    ("oct", "Oct"),
+    ("nov", "Nov"),
+    ("dic", "Dec"),
+];
 
 pub fn now() -> u32 {
     (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() / 60) as u32
@@ -36,13 +51,15 @@ pub fn hour(minute: u32) -> String {
 }
 
 pub fn weekday(minute: u32) -> String {
-    let t = local(minute);
-    format!("{} {}", DAYS[t.wDayOfWeek as usize % 7], t.wDay)
+    let time = local(minute);
+    let (es, en) = DAYS[time.wDayOfWeek as usize % 7];
+    format!("{} {}", t(es, en), time.wDay)
 }
 
 pub fn date(minute: u32) -> String {
-    let t = local(minute);
-    format!("{} {}", t.wDay, MONTHS[(t.wMonth as usize).saturating_sub(1) % 12])
+    let time = local(minute);
+    let (es, en) = MONTHS[(time.wMonth as usize).saturating_sub(1) % 12];
+    format!("{} {}", time.wDay, t(es, en))
 }
 
 /// «hoy 14:05», «ayer 9:30», «lun 14, 21:10» o «3 dic, 8:00».
@@ -53,9 +70,9 @@ pub fn moment(minute: u32) -> String {
         (t.wYear, t.wMonth, t.wDay)
     };
     if day(minute) == day(now) {
-        format!("hoy {}", hour(minute))
+        tr!("hoy {}" => "today {}", hour(minute))
     } else if day(minute) == day(now.saturating_sub(24 * 60)) {
-        format!("ayer {}", hour(minute))
+        tr!("ayer {}" => "yesterday {}", hour(minute))
     } else if now.saturating_sub(minute) < 6 * 24 * 60 {
         format!("{}, {}", weekday(minute), hour(minute))
     } else {

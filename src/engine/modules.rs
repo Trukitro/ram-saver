@@ -141,7 +141,10 @@ mod tests {
         let b = parse(&t);
         assert_eq!((b.max_mb, b.free(), b.soldered()), (128 * 1024, 1, false));
         let a1 = &b.slots[0];
-        assert_eq!((a1.label.as_str(), a1.mb, a1.kind, a1.speed, a1.part.as_str()), ("DIMM A1", 16384, "DDR4", 3600, "ABC-16"));
+        assert_eq!(
+            (a1.label.as_str(), a1.mb, a1.kind, a1.speed, a1.part.as_str()),
+            ("DIMM A1", 16384, "DDR4", 3600, "ABC-16")
+        );
         assert_eq!(b.slots[1].mb, 32768);
         // Una tabla cortada no debe romper nada.
         for n in 0..t.len() {
