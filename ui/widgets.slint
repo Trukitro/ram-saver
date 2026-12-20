@@ -129,6 +129,17 @@ export component Badge inherits Rectangle {
     }
 }
 
+export component Check inherits Rectangle {
+    in property <bool> checked;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border-width: checked ? 0px : 1.5px;
+    border-color: Theme.faint;
+    background: checked ? Theme.programs : transparent;
+    if root.checked: Icon { source: @image-url("icons/tick.svg"); width: 14px; height: 14px; colorize: #ffffff; }
+}
+
 export component AppIcon inherits Rectangle {
     in property <image> icon;
     in property <length> size: 26px;

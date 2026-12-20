@@ -11,6 +11,7 @@ use crate::engine::{
     memory::{self, ratio},
     services,
     startup::{self, StartupItem},
+    tabs::{self, Tab},
     win,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, VecModel};
@@ -31,6 +32,8 @@ slint::include_modules!();
 const TICK: Duration = Duration::from_secs(2);
 /// 150 muestras × 2 s = 5 minutos.
 const HISTORY: usize = 150;
+/// Leer las pestañas pregunta al navegador: solo con su ficha abierta y sin prisa.
+const TABS_EVERY: Duration = Duration::from_secs(10);
 const RESORT_EVERY: Duration = Duration::from_secs(8);
 static MINIMIZED: AtomicBool = AtomicBool::new(false);
 
@@ -48,6 +51,7 @@ enum Pending {
     EndProcess { key: String, pid: u32 },
     QuickFix,
     StopService(String),
+    Parts,
 }
 
 #[derive(Default)]
@@ -55,6 +59,7 @@ struct Models {
     rows: Rc<VecModel<AppRow>>,
     issues: Rc<VecModel<IssueRow>>,
     members: Rc<VecModel<MemberRow>>,
+    parts: Rc<VecModel<PartRow>>,
     startup: Rc<VecModel<StartupRow>>,
     services: Rc<VecModel<ServiceRow>>,
     picks: Rc<VecModel<PickRow>>,
@@ -70,6 +75,11 @@ struct State {
     models: Models,
     selected: String,
     efficient: HashSet<String>,
+    /// Pestañas del navegador cuya ficha está abierta.
+    tabs: Vec<Tab>,
+    tabs_read: Option<Instant>,
+    tabs_loading: bool,
+    checked: HashSet<String>,
     order: Vec<String>,
     last_sort: Instant,
     pending: Option<Pending>,
@@ -102,6 +112,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     l.set_rows(models.rows.clone().into());
     l.set_issues(models.issues.clone().into());
     l.set_members(models.members.clone().into());
+    l.set_parts(models.parts.clone().into());
     l.set_startup(models.startup.clone().into());
     l.set_services(models.services.clone().into());
     l.set_picks(models.picks.clone().into());
@@ -118,6 +129,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
         models,
         selected: String::new(),
         efficient: HashSet::new(),
+        tabs: Vec::new(),
+        tabs_read: None,
+        tabs_loading: false,
+        checked: HashSet::new(),
         order: Vec::new(),
         last_sort: Instant::now(),
         pending: None,
@@ -356,6 +371,7 @@ impl State {
         let Some(a) = self.snapshot.app(&self.selected) else {
             self.selected.clear();
             l.set_detail(Detail::default());
+            l.set_has_parts(false);
             return;
         };
         l.set_detail(Detail {
@@ -384,6 +400,113 @@ impl State {
             mem: human(m.target.private).into(),
         });
         sync(&self.models.members, members.collect());
+
+        let browser = tabs::is_browser(&a.exe);
+        l.set_has_parts(browser);
+        if browser {
+            self.refresh_tabs(false);
+            self.render_parts(l);
+        }
+    }
+
+    /// Cambia de ficha, olvidando lo que se eligió en la anterior.
+    fn select(&mut self, l: &Logic, key: &str) {
+        self.selected = key.into();
+        self.tabs.clear();
+        self.tabs_read = None;
+        self.checked.clear();
+        self.render_detail(l);
+    }
+
+    fn refresh_tabs(&mut self, now: bool) {
+        let fresh = !now && self.tabs_read.is_some_and(|t| t.elapsed() < TABS_EVERY);
+        if fresh || self.tabs_loading {
+            return;
+        }
+        let Some(app) = self.snapshot.app(&self.selected) else { return };
+        let (key, targets) = (app.key.clone(), app.targets());
+        self.tabs_loading = true;
+        std::thread::spawn(move || {
+            let found = tabs::list(&targets);
+            let _ = slint::invoke_from_event_loop(move || {
+                with(|s, l| {
+                    s.tabs_loading = false;
+                    if s.selected == key {
+                        s.tabs = found;
+                        s.tabs_read = Some(Instant::now());
+                        s.render_parts(l);
+                    }
+                });
+            });
+        });
+    }
+
+    fn render_parts(&mut self, l: &Logic) {
+        let Some(app) = self.snapshot.app(&self.selected) else { return };
+        let extensions: Vec<_> = app.members.iter().filter(|m| m.role == EXTENSION).collect();
+        let ids: HashSet<String> =
+            self.tabs.iter().map(|t| t.id.clone()).chain(extensions.iter().map(|m| extension_id(m.target))).collect();
+        self.checked.retain(|c| ids.contains(c));
+
+        let row = |kind, id: String, label: &str, mem: String| PartRow {
+            kind,
+            checked: self.checked.contains(&id),
+            id: id.into(),
+            label: label.into(),
+            mem: mem.into(),
+        };
+        let sum = |role: &str| app.members.iter().filter(|m| m.role == role).map(|m| m.target.private).sum::<u64>();
+        let in_tabs: u64 = self.tabs.iter().filter_map(|t| t.memory).sum();
+
+        let mut rows = Vec::new();
+        let title = match self.tabs.len() {
+            0 if self.tabs_read.is_none() => "Leyendo pestañas…".into(),
+            0 => "No se ve ninguna pestaña".into(),
+            n => format!("Pestañas ({n})"),
+        };
+        rows.push(row(0, String::new(), &title, if in_tabs > 0 { human(in_tabs) } else { String::new() }));
+        for t in &self.tabs {
+            rows.push(row(1, t.id.clone(), &t.title, t.memory.map_or("sin medir".into(), human)));
+        }
+        if !extensions.is_empty() {
+            let title = format!("Extensiones ({})", extensions.len());
+            rows.push(row(0, String::new(), &title, human(sum(EXTENSION))));
+            for (i, m) in extensions.iter().enumerate() {
+                rows.push(row(2, extension_id(m.target), &format!("Extensión {}", i + 1), human(m.target.private)));
+            }
+        }
+        // Las pestañas ya están dentro de los procesos web: se muestra solo la diferencia.
+        let web = sum(WEB).saturating_sub(in_tabs);
+        let engine = app.private.saturating_sub(sum(WEB) + sum(EXTENSION));
+        rows.push(row(0, String::new(), "Lo que necesita el navegador", human(web + engine)));
+        rows.push(row(3, String::new(), "Motor, gráficos y red", human(engine)));
+        if web > 0 {
+            rows.push(row(3, String::new(), "Páginas sin medir y otros", human(web)));
+        }
+
+        l.set_parts_selected(self.checked.len() as i32);
+        sync(&self.models.parts, rows);
+    }
+
+    fn close_parts(&mut self, l: &Logic) {
+        let Some(app) = self.snapshot.app(&self.selected) else { return };
+        let all = app.targets();
+        let chosen: Vec<Tab> = self.tabs.iter().filter(|t| self.checked.contains(&t.id)).cloned().collect();
+        let extensions: Vec<_> = app
+            .members
+            .iter()
+            .filter(|m| m.role == EXTENSION && self.checked.contains(&extension_id(m.target)))
+            .map(|m| m.target)
+            .collect();
+        self.run_then(
+            l,
+            "Cerrando lo que elegiste…".into(),
+            move || tabs::close_selected(&all, &chosen, &extensions),
+            |s, _| {
+                s.checked.clear();
+                s.refresh_tabs(true);
+            },
+        );
     }
 
     fn render_startup(&self, l: &Logic) {
@@ -508,10 +631,21 @@ impl State {
         l.set_page(if windows { 2 } else { 1 });
         l.set_filter(0);
         l.set_search(SharedString::new());
-        self.selected = key.into();
         self.render_apps(l, true);
-        self.render_detail(l);
+        self.select(l, key);
     }
+}
+
+// Papeles que asigna engine::process a los procesos de un navegador.
+const EXTENSION: &str = "Extensión";
+const WEB: &str = "Pestaña o contenido web";
+
+fn extension_id(t: crate::engine::analyze::Target) -> String {
+    format!("ext:{}:{}", t.pid, t.created)
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 fn safety_code(s: Safety) -> i32 {
@@ -544,8 +678,7 @@ fn connect(l: &Logic) {
     });
     l.on_select(|key| {
         with(|s, l| {
-            s.selected = key.into();
-            s.render_detail(l);
+            s.select(l, &key);
         });
     });
     l.on_close_app(|key| with(|s, l| s.close(l, &key, false)));
@@ -559,6 +692,36 @@ fn connect(l: &Logic) {
             let body = format!("Es solo una parte de {}. El resto seguirá abierto, aunque podría fallar.", app.name);
             let pending = Pending::EndProcess { key: app.key.clone(), pid };
             s.ask(l, pending, title, body, "Finalizar", true);
+        });
+    });
+    l.on_toggle_part(|i| {
+        with(|s, l| {
+            let Some(p) = s.models.parts.row_data(i as usize).filter(|p| p.kind == 1 || p.kind == 2) else { return };
+            let id = p.id.to_string();
+            if !s.checked.remove(&id) {
+                s.checked.insert(id);
+            }
+            s.render_parts(l);
+        });
+    });
+    l.on_close_parts(|| {
+        with(|s, l| {
+            let extensions = s.checked.iter().filter(|c| c.starts_with("ext:")).count();
+            let pages = s.checked.len() - extensions;
+            let mut what = Vec::new();
+            let mut body = String::new();
+            if pages > 0 {
+                what.push(plural(pages, "pestaña", "pestañas"));
+                body += "Perderás lo que estés escribiendo en ellas. Puedes recuperarlas con Ctrl+Shift+T. ";
+            }
+            if extensions > 0 {
+                what.push(plural(extensions, "extensión", "extensiones"));
+                body += "Las extensiones dejarán de funcionar hasta que las recargues o reinicies el navegador.";
+            }
+            if !what.is_empty() {
+                let title = format!("¿Cerrar {}?", what.join(" y "));
+                s.ask(l, Pending::Parts, title, body.trim().into(), "Cerrar", false);
+            }
         });
     });
     l.on_toggle_efficiency(|| {
@@ -649,6 +812,7 @@ fn connect(l: &Logic) {
                         Err(message) => Outcome { ok: false, message },
                     });
                 }
+                Some(Pending::Parts) => s.close_parts(l),
                 None => {}
             }
         });

@@ -26,6 +26,9 @@ export struct IssueRow {
 
 export struct MemberRow { pid: int, label: string, mem: string }
 
+// Desglose de un navegador. `kind`: 0 título, 1 pestaña, 2 extensión, 3 solo informativo.
+export struct PartRow { kind: int, id: string, label: string, mem: string, checked: bool }
+
 export struct Detail {
     key: string,
     name: string,
@@ -84,6 +87,9 @@ export global Logic {
     in property <int> count-protected;
     in property <Detail> detail;
     in property <[MemberRow]> members;
+    in property <[PartRow]> parts;
+    in property <bool> has-parts;
+    in property <int> parts-selected;
     in property <[StartupRow]> startup;
     in property <int> startup-enabled;
     in property <[ServiceRow]> services;
@@ -98,6 +104,8 @@ export global Logic {
     callback close-app(string);
     callback force-app(string);
     callback end-member(int);
+    callback toggle-part(int);
+    callback close-parts();
     callback toggle-efficiency();
     callback open-location();
     callback run-fix(int, string);

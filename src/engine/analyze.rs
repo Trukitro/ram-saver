@@ -9,8 +9,9 @@ use super::{
 };
 use std::{
     cmp::Reverse,
-    collections::{HashMap, HashSet, VecDeque},
-    time::{Duration, Instant},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub const MB: u64 = 1024 * 1024;
@@ -39,6 +40,7 @@ pub struct Target {
 pub struct Member {
     pub target: Target,
     pub label: String,
+    pub role: &'static str,
 }
 
 #[derive(Clone, Debug)]
@@ -60,6 +62,8 @@ pub struct App {
     pub busy: bool,
     /// Lanzó otro programa que sigue abierto (p. ej. Steam con un juego en marcha).
     pub has_guest: bool,
+    /// Lo cerramos y algo lo volvió a abrir: no tiene sentido insistir.
+    pub reopens: bool,
     pub members: Vec<Member>,
     pub hwnds: Vec<isize>,
     pub hung: bool,
@@ -82,6 +86,7 @@ impl App {
             && !self.foreground
             && !self.busy
             && !self.has_guest
+            && !self.reopens
             && self.idle_secs.is_none_or(|s| s > 60)
             && self.private > 15 * MB
     }
@@ -139,6 +144,28 @@ impl Snapshot {
     pub fn quick_wins(&self) -> impl Iterator<Item = &App> {
         self.apps.iter().filter(|a| a.quick_win())
     }
+}
+
+/// Momento en que se pidió cerrar cada programa (FILETIME).
+static CLOSED: Mutex<BTreeMap<String, i64>> = Mutex::new(BTreeMap::new());
+
+/// Anota el cierre y devuelve la hora, comparable con la de creación de los procesos.
+pub fn note_closed(key: &str) -> i64 {
+    const UNIX_TO_FILETIME: i64 = 116_444_736_000_000_000;
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let now = UNIX_TO_FILETIME + (since.as_nanos() / 100) as i64;
+    if !key.is_empty() {
+        CLOSED.lock().unwrap().insert(key.to_owned(), now);
+    }
+    now
+}
+
+/// Sus procesos son todos nuevos y aparecieron menos de un minuto después de cerrarlo.
+fn was_reopened(key: &str, members: &[&Process]) -> bool {
+    const MINUTE: i64 = 600_000_000;
+    let Some(closed) = CLOSED.lock().unwrap().get(key).copied() else { return false };
+    let first = members.iter().map(|p| p.created).min().unwrap_or(0);
+    first >= closed && first - closed < MINUTE
 }
 
 pub struct Analyzer {
@@ -248,7 +275,9 @@ impl Analyzer {
                 None if !verdict.impostor && !meta.description.is_empty() => meta.description.clone(),
                 None => stem.to_owned(),
             };
+            let reopens = members.iter().all(|p| p.windows.is_empty()) && was_reopened(&key, &members);
             let what = match known {
+                _ if reopens => "Se vuelve a abrir solo al cerrarlo: desactívalo en sus ajustes.".into(),
                 Some(k) => k.what.to_owned(),
                 None if meta.company.is_empty() => "Programa sin editor identificado.".into(),
                 None => format!("Programa de {}.", meta.company.trim_end_matches('.')),
@@ -259,6 +288,7 @@ impl Analyzer {
             }
             let cpu: f32 = members.iter().filter_map(|p| cpu.get(&p.pid)).sum();
             apps.push(App {
+                reopens,
                 name,
                 what,
                 exe: main.name.clone(),
@@ -283,6 +313,7 @@ impl Analyzer {
                     .map(|p| Member {
                         target: Target { pid: p.pid, created: p.created, private: p.private },
                         label: member_label(p, &hosted),
+                        role: p.role,
                     })
                     .collect(),
                 key,

@@ -1,6 +1,6 @@
 [package]
 name = "ram-saver"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Analizador y optimizador de RAM para Windows, ligero y seguro"
 publish = false
@@ -8,6 +8,14 @@ publish = false
 [dependencies]
 # Renderer por software: sin OpenGL/WebView, la propia app consume muy poca RAM.
 slint = { version = "1.19", default-features = false, features = ["accessibility", "backend-winit", "compat-1-2", "renderer-software", "std"] }
+# Solo para UI Automation (COM), que windows-sys no ofrece.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+] }
 windows-sys = { version = "0.61", features = [
     "Wdk_System_SystemInformation",
     "Win32_Foundation",

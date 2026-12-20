@@ -10,4 +10,5 @@ pub mod memory;
 pub mod process;
 pub mod services;
 pub mod startup;
+pub mod tabs;
 pub mod win;

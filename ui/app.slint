@@ -1,5 +1,5 @@
 import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
-import { Theme, Label, Icon, Btn, IconBtn, Badge, AppIcon, Chip, Toggle, PageHeader } from "widgets.slint";
+import { Theme, Label, Icon, Btn, IconBtn, Badge, AppIcon, Check, Chip, Toggle, PageHeader } from "widgets.slint";
 import { Logic, AppRow, IssueRow, Dialog } from "logic.slint";
 export { Logic }
 
@@ -381,7 +381,7 @@ component Row inherits Rectangle {
 }
 
 component DetailPanel inherits Rectangle {
-    width: 312px;
+    width: Logic.has-parts ? 350px : 312px;
     background: Theme.panel;
     Rectangle { x: 0; width: 1px; background: Theme.line; }
     VerticalLayout {
@@ -421,7 +421,7 @@ component DetailPanel inherits Rectangle {
             spacing: 8px;
             HorizontalLayout {
                 spacing: 8px;
-                Btn { horizontal-stretch: 1; primary: true; text: "Cerrar"; enabled: Logic.busy == ""; clicked => { Logic.close-app(Logic.detail.key); } }
+                Btn { horizontal-stretch: 1; primary: !Logic.has-parts; text: Logic.has-parts ? "Cerrar todo" : "Cerrar"; enabled: Logic.busy == ""; clicked => { Logic.close-app(Logic.detail.key); } }
                 Btn { horizontal-stretch: 1; danger: true; text: "Forzar cierre"; enabled: Logic.busy == ""; clicked => { Logic.force-app(Logic.detail.key); } }
             }
             HorizontalLayout {
@@ -439,10 +439,61 @@ component DetailPanel inherits Rectangle {
         }
         HorizontalLayout {
             height: 30px;
-            Label { text: Logic.members.length == 1 ? "1 proceso" : Logic.members.length + " procesos"; color: Theme.muted; font-size: 12px; font-weight: 600; horizontal-stretch: 1; }
+            Label { text: Logic.has-parts ? "Elige qué cerrar" : Logic.members.length == 1 ? "1 proceso" : Logic.members.length + " procesos"; color: Theme.muted; font-size: 12px; font-weight: 600; horizontal-stretch: 1; }
             if Logic.detail.path != "": IconBtn { label: "Abrir ubicación"; icon: @image-url("icons/folder.svg"); clicked => { Logic.open-location(); } }
         }
-        ListView {
+        if Logic.has-parts: ListView {
+            vertical-stretch: 1;
+            min-height: 60px;
+            for p[i] in Logic.parts: Rectangle {
+                property <bool> pickable: p.kind == 1 || p.kind == 2;
+                height: p.kind == 0 ? 34px : 32px;
+                border-radius: 6px;
+                background: pickable && pick.has-hover ? Theme.raised : transparent;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 14px;
+                    spacing: 9px;
+                    if pickable: VerticalLayout {
+                        alignment: center;
+                        accessible-role: checkbox;
+                        accessible-label: p.label;
+                        accessible-checked: p.checked;
+                        accessible-action-default => { Logic.toggle-part(i); }
+                        Check { checked: p.checked; }
+                    }
+                    Label {
+                        text: p.label;
+                        color: p.kind == 3 ? Theme.faint : Theme.text;
+                        font-size: 12px;
+                        font-weight: p.kind == 0 ? 650 : 400;
+                        vertical-alignment: p.kind == 0 ? bottom : center;
+                        horizontal-stretch: 1;
+                        min-width: 40px;
+                        preferred-width: 40px;
+                    }
+                    Label {
+                        text: p.mem;
+                        color: p.kind == 1 || p.kind == 2 ? Theme.text : Theme.faint;
+                        font-size: 12px;
+                        vertical-alignment: p.kind == 0 ? bottom : center;
+                        horizontal-alignment: right;
+                    }
+                }
+                pick := TouchArea {
+                    enabled: pickable;
+                    mouse-cursor: pickable ? pointer : default;
+                    clicked => { Logic.toggle-part(i); }
+                }
+            }
+        }
+        if Logic.has-parts: Btn {
+            primary: Logic.parts-selected > 0;
+            enabled: Logic.parts-selected > 0 && Logic.busy == "";
+            text: Logic.parts-selected == 0 ? "Marca lo que quieras cerrar" : "Cerrar selección (" + Logic.parts-selected + ")";
+            clicked => { Logic.close-parts(); }
+        }
+        if !Logic.has-parts: ListView {
             vertical-stretch: 1;
             min-height: 60px;
             for m in Logic.members: Rectangle {
@@ -696,15 +747,7 @@ component DialogLayer inherits Rectangle {
                         spacing: 11px;
                         VerticalLayout {
                             alignment: center;
-                            Rectangle {
-                                width: 18px;
-                                height: 18px;
-                                border-radius: 5px;
-                                border-width: p.checked ? 0px : 1.5px;
-                                border-color: Theme.faint;
-                                background: p.checked ? Theme.programs : transparent;
-                                if p.checked: Icon { source: @image-url("icons/tick.svg"); width: 14px; height: 14px; colorize: #ffffff; }
-                            }
+                            Check { checked: p.checked; }
                         }
                         VerticalLayout { alignment: center; AppIcon { icon: p.icon; } }
                         VerticalLayout {

@@ -4,10 +4,10 @@
 //! (PID + hora de creación) y que Windows no lo considera crítico.
 
 use super::{
-    analyze::{App, MB, Target, human},
+    analyze::{App, MB, Target, human, note_closed},
     classify::Safety,
     memory::{self, SYSTEM_MEMORY_LIST_INFORMATION},
-    process::{creation_time, is_critical},
+    process::{ProcessReader, creation_time, is_critical},
     win::{Handle, enable_privilege, wide},
 };
 use std::{
@@ -53,10 +53,10 @@ pub struct Outcome {
     pub message: String,
 }
 
-fn done(message: impl Into<String>) -> Outcome {
+pub fn done(message: impl Into<String>) -> Outcome {
     Outcome { ok: true, message: message.into() }
 }
-fn failed(message: impl Into<String>) -> Outcome {
+pub fn failed(message: impl Into<String>) -> Outcome {
     Outcome { ok: false, message: message.into() }
 }
 
@@ -66,7 +66,7 @@ fn open_verified(t: Target, access: u32) -> Option<Handle> {
     (creation_time(&h) == t.created).then_some(h)
 }
 
-fn is_alive(t: Target) -> bool {
+pub fn is_alive(t: Target) -> bool {
     // Los procesos elevados solo dejan consultar, no esperar: si existe con la misma
     // identidad y no podemos esperar por él, lo damos por vivo.
     let Some(h) = open_verified(t, 0) else { return false };
@@ -76,6 +76,15 @@ fn is_alive(t: Target) -> bool {
             drop(h);
             true
         }
+    }
+}
+
+/// Finaliza un proceso, salvo que haya cambiado de identidad o sea crítico.
+pub fn kill(t: Target) {
+    if !is_critical(t.pid)
+        && let Some(h) = open_verified(t, PROCESS_TERMINATE)
+    {
+        unsafe { TerminateProcess(h.0, 1) };
     }
 }
 
@@ -93,6 +102,7 @@ pub fn close(app: &App, force: bool) -> Outcome {
         return failed(format!("{} está protegido: cerrarlo podría bloquear Windows.", app.name));
     }
     let targets = app.targets();
+    let closed_at = note_closed(&app.key);
 
     if !force && !app.hwnds.is_empty() {
         for &h in &app.hwnds {
@@ -117,11 +127,7 @@ pub fn close(app: &App, force: bool) -> Outcome {
         }
     }
 
-    for &t in &targets {
-        if let Some(h) = open_verified(t, PROCESS_TERMINATE) {
-            unsafe { TerminateProcess(h.0, 1) };
-        }
-    }
+    targets.iter().for_each(|&t| kill(t));
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(2) && targets.iter().any(|&t| is_alive(t)) {
         sleep(Duration::from_millis(80));
@@ -129,13 +135,22 @@ pub fn close(app: &App, force: bool) -> Outcome {
 
     let alive = targets.iter().filter(|&&t| is_alive(t)).count();
     let freed: u64 = targets.iter().filter(|&&t| !is_alive(t)).map(|t| t.private).sum();
-    if alive == 0 {
+    if alive == 0 && !app.path.is_empty() && reopened(app, closed_at) {
+        failed(format!("{} se cerró, pero se volvió a abrir solo: otro programa lo mantiene activo. Desactívalo en sus ajustes.", app.name))
+    } else if alive == 0 {
         done(format!("{} cerrado. Recuperaste {}.", app.name, human(freed)))
     } else if alive < targets.len() {
         done(format!("{} cerrado en parte: {} recuperados, {alive} procesos siguen activos.", app.name, human(freed)))
     } else {
         failed(format!("Windows no permitió cerrar {}. Prueba como administrador.", app.name))
     }
+}
+
+/// Algunos programas tienen un vigilante que los reabre al momento.
+fn reopened(app: &App, closed_at: i64) -> bool {
+    sleep(Duration::from_millis(1500));
+    let mut reader = ProcessReader::new();
+    reader.read().iter().any(|p| p.created >= closed_at && p.windows.is_empty() && p.path == app.path)
 }
 
 pub fn close_many(apps: &[App]) -> Outcome {
@@ -158,7 +173,15 @@ pub fn end_process(app: &App, pid: u32) -> Outcome {
     let Some(m) = app.members.iter().find(|m| m.target.pid == pid) else {
         return failed("Ese proceso ya no existe.");
     };
-    let one = App { members: vec![m.clone()], hwnds: vec![], name: m.label.clone(), ..app.clone() };
+    // Sin clave ni ruta: que el programa repare una de sus partes no es «reabrirse».
+    let one = App {
+        members: vec![m.clone()],
+        hwnds: vec![],
+        name: m.label.clone(),
+        key: String::new(),
+        path: String::new(),
+        ..app.clone()
+    };
     close(&one, true)
 }
 
