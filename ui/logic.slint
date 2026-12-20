@@ -25,6 +25,8 @@ export struct HistPoint { x: float, y: float, gap: bool, when: string, who: stri
 export struct LogRow { name: string, sub: string, value: string, origin: string, ok: bool, launch: string, icon: image }
 // Ranura de memoria. `free`: vacía.
 export struct SlotRow { label: string, size: string, what: string, part: string, free: bool }
+// Bloque del mapa, en píxeles. `group`: 0 programas, 1 Windows, 2 núcleo, 3 caché, 4 libre.
+export struct MapCell { x: float, y: float, w: float, h: float, group: int, key: string, name: string, size: string, what: string, icon: image }
 export struct HistTick { x: float, y: float, label: string }
 export struct HistRow { key: string, name: string, sub: string, value: string, ratio: float, icon: image }
 
@@ -111,6 +113,9 @@ export global Logic {
     in property <[HistPoint]> app-points;
     in property <string> app-max;
     in property <string> app-leak;
+    in property <[MapCell]> map;
+    // Solo lo que está en uso, sin caché ni memoria libre.
+    in-out property <bool> map-used: true;
     // ¿Hace falta más RAM? 0 = aún no se sabe, 1 = no, 2 = justo, 3 = sí.
     in property <int> need;
     in property <string> need-title;
@@ -206,6 +211,7 @@ export global Logic {
     callback toggle-save-history();
     callback clear-history();
     callback clear-log();
+    callback map-resized(float, float);
     callback reopen(string, string);
     pure callback hist-path([HistPoint], length, length, bool) -> string;
     pure callback hist-index([HistPoint], float) -> int;

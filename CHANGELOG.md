@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.13.0] - 2026-12-20
+
+### Añadido
+- Mapa de la RAM: cada programa es un bloque del tamaño de lo que usa. Al hacer clic se abre su panel para cerrarlo, frenarlo o ponerle una regla.
+- Se puede ver solo lo que está en uso o toda la RAM, con la caché y lo libre.
+
 ## [0.12.0] - 2026-12-20
 
 ### Añadido

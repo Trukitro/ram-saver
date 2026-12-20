@@ -12,6 +12,7 @@ use crate::{
     settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, GAME_MODE, SAVE_HISTORY, TRAY_HINT_SHOWN},
     store,
     tray::{self, Alarm, Status},
+    treemap::{self, Rect},
     update::{self, Release},
     verdict,
 };
@@ -83,6 +84,7 @@ struct Models {
     kernel_tabs: Rc<VecModel<KernelTab>>,
     hist_peaks: Rc<VecModel<HistTick>>,
     log: Rc<VecModel<LogRow>>,
+    map: Rc<VecModel<MapCell>>,
     bands: Rc<VecModel<HistTick>>,
     slots: Rc<VecModel<SlotRow>>,
     rules: Rc<VecModel<RuleRow>>,
@@ -115,6 +117,8 @@ struct State {
     chart_drawn: RefCell<(String, i32, u32)>,
     /// Módulos de RAM: no cambian con el PC encendido.
     board: Option<modules::Board>,
+    /// Tamaño del mapa en pantalla.
+    map_size: (f32, f32),
     /// Minuto del último dibujo del historial.
     hist_drawn: u32,
     kernel_loading: bool,
@@ -159,6 +163,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     l.set_rules(models.rules.clone().into());
     l.set_need_bands(models.bands.clone().into());
     l.set_slots(models.slots.clone().into());
+    l.set_map(models.map.clone().into());
     l.set_log(models.log.clone().into());
     l.set_hist_peaks(models.hist_peaks.clone().into());
     l.set_hist_ticks(models.hist_ticks.clone().into());
@@ -192,6 +197,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         kernel_read: None,
         chart_drawn: RefCell::default(),
         board: None,
+        map_size: (0.0, 0.0),
         hist_drawn: 0,
         kernel_loading: false,
         order: Vec::new(),
@@ -492,6 +498,7 @@ fn apply(u: Update) {
         s.render_startup(l);
         s.render_services();
         s.refresh_kernel(l);
+        s.render_map(l);
         if l.get_page() == 8 {
             s.render_game(l);
             s.render_rules();
@@ -776,6 +783,63 @@ impl State {
         l.set_hist_limit(limit / 100.0);
         sync(&self.models.hist_ticks, time_ticks(start, days));
         history::with(|h| self.render_samples(l, h, h.since(start), start, days * DAY, limit));
+    }
+
+    fn render_map(&self, l: &Logic) {
+        let (w, h) = self.map_size;
+        if l.get_page() != 9 || w < 1.0 || h < 1.0 || self.snapshot.apps.is_empty() {
+            return;
+        }
+        let (s, m) = (&self.snapshot, &self.snapshot.memory);
+        let mut groups: Vec<(i32, u64)> = vec![(0, s.programs_bytes), (1, s.windows_bytes), (2, s.shared_bytes)];
+        if !l.get_map_used() {
+            groups.extend([(3, m.cached), (4, m.available.saturating_sub(m.cached))]);
+        }
+        groups.sort_by_key(|g| Reverse(g.1));
+        let total: u64 = groups.iter().map(|g| g.1).sum();
+        // Por debajo de esto un bloque sería una raya: se agrupan.
+        let least = (total as f64 * 420.0 / (w * h) as f64) as u64;
+        let values: Vec<f32> = groups.iter().map(|g| g.1 as f32).collect();
+        let mut cells = Vec::new();
+        for (&(group, bytes), area) in groups.iter().zip(treemap::layout(&values, Rect { x: 0.0, y: 0.0, w, h })) {
+            let cell = |r: Rect, key: &str, name: String, bytes: u64, what: &str, icon: Image| MapCell {
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: r.h,
+                group,
+                key: key.into(),
+                name: name.into(),
+                size: human(bytes).into(),
+                what: what.into(),
+                icon,
+            };
+            if group >= 2 {
+                let (name, what) = match group {
+                    2 => ("Núcleo y compartida", "Drivers, gráficos y archivos. Clic para ver el desglose."),
+                    3 => ("Caché", "Archivos recientes. Windows la cede al instante si hace falta."),
+                    _ => ("Libre", "Sin usar ahora mismo."),
+                };
+                cells.push(cell(area, "", name.into(), bytes, what, Image::default()));
+                continue;
+            }
+            let (big, small): (Vec<&App>, Vec<&App>) =
+                s.apps.iter().filter(|a| a.windows == (group == 1)).partition(|a| a.private >= least);
+            let rest: u64 = small.iter().map(|a| a.private).sum();
+            let mut values: Vec<f32> = big.iter().map(|a| a.private as f32).collect();
+            if rest > 0 {
+                values.push(rest as f32);
+            }
+            let rects = treemap::layout(&values, area);
+            for (a, r) in big.iter().zip(&rects) {
+                cells.push(cell(*r, &a.key, a.name.clone(), a.private, &a.what, self.icon(&a.path)));
+            }
+            if let (true, Some(r)) = (rest > 0, rects.last()) {
+                let name = format!("Otros {}", small.len());
+                cells.push(cell(*r, "", name, rest, "Programas pequeños, juntos en un bloque.", Image::default()));
+            }
+        }
+        sync(&self.models.map, cells);
     }
 
     fn render_need(&mut self, l: &Logic) {
@@ -1348,6 +1412,15 @@ fn connect(l: &Logic) {
             s.ask(l, Pending::ClearLog, "¿Borrar el registro?".into(), body.into(), "Borrar", true);
         });
     });
+    l.on_map_resized(|w, h| {
+        // Llega desde dentro del cálculo del tamaño: se redibuja al terminar.
+        let _ = slint::invoke_from_event_loop(move || {
+            with(|s, l| {
+                s.map_size = (w, h);
+                s.render_map(l);
+            });
+        });
+    });
     l.on_reopen(|name, target| {
         with(|s, l| s.run(l, format!("Abriendo {name}…"), move || actions::launch(&name, &target)));
     });
@@ -1369,6 +1442,7 @@ fn connect(l: &Logic) {
             s.render_app_chart(l);
             s.render_rules();
             s.render_game(l);
+            s.render_map(l);
         });
     });
     l.on_select(|key| {

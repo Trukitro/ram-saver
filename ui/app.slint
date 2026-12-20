@@ -1,6 +1,6 @@
 import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Label, Icon, Btn, IconBtn, Badge, AppIcon, Check, Chip, Tab, Toggle, PageHeader } from "widgets.slint";
-import { Logic, AppRow, HistPoint, HistRow, KernelRow, LogRow, IssueRow, Dialog } from "logic.slint";
+import { Logic, AppRow, HistPoint, HistRow, KernelRow, LogRow, MapCell, IssueRow, Dialog } from "logic.slint";
 export { Logic }
 
 component NavItem inherits Rectangle {
@@ -50,6 +50,7 @@ component Sidebar inherits Rectangle {
             Label { text: "RAM Saver"; font-size: 15px; font-weight: 650; }
         }
         NavItem { page: 0; text: "Resumen"; icon: @image-url("icons/overview.svg"); }
+        NavItem { page: 9; text: "Mapa"; icon: @image-url("icons/map.svg"); }
         NavItem { page: 7; text: "Historial"; icon: @image-url("icons/history.svg"); }
         NavItem { page: 1; text: "Tus programas"; icon: @image-url("icons/apps.svg"); }
         NavItem { page: 2; text: "Windows"; icon: @image-url("icons/windows.svg"); }
@@ -1106,6 +1107,90 @@ component DetailPanel inherits Rectangle {
     }
 }
 
+// ── Mapa ────────────────────────────────────────────────────────────────
+
+component MapBlock inherits Rectangle {
+    in property <MapCell> data;
+    property <bool> own: data.key != "" && data.key == Logic.detail.key;
+    property <bool> clickable: data.key != "" || data.group == 2;
+    property <color> tint: data.group == 0 ? Theme.programs : data.group == 1 ? Theme.windows : data.group == 2 ? Theme.shared : data.group == 3 ? Theme.cache : Theme.free;
+    property <color> ink: data.group <= 2 ? #0e1218 : Theme.text;
+    out property <bool> hovered: touch.has-hover;
+    callback picked();
+    x: data.x * 1px + 1px;
+    y: data.y * 1px + 1px;
+    width: max(1px, data.w * 1px - 2px);
+    height: max(1px, data.h * 1px - 2px);
+    border-radius: min(5px, min(self.width, self.height) / 4);
+    background: touch.has-hover && clickable ? tint.brighter(18%) : tint;
+    border-width: own ? 2px : 0px;
+    border-color: Theme.text;
+    clip: true;
+    accessible-role: button;
+    accessible-label: data.name + ", " + data.size;
+    accessible-action-default => { root.picked(); }
+    if root.width > 44px && root.height > 26px: VerticalLayout {
+        x: 6px; y: 4px;
+        width: root.width - 10px;
+        spacing: 1px;
+        alignment: start;
+        if root.height > 78px && data.icon.width > 0: HorizontalLayout { height: 32px; alignment: start; VerticalLayout { alignment: start; AppIcon { icon: data.icon; size: 24px; } } }
+        Text { text: data.name; color: root.ink; font-size: 12px; font-weight: 650; overflow: elide; }
+        if root.height > 46px: Text { text: data.size; color: root.ink; font-size: 12px; overflow: elide; }
+    }
+    touch := TouchArea { mouse-cursor: root.clickable ? pointer : default; clicked => { root.picked(); } }
+}
+
+component MapPage inherits HorizontalLayout {
+    property <int> over: -1;
+    VerticalLayout {
+        padding: 26px;
+        padding-bottom: 18px;
+        spacing: 14px;
+        horizontal-stretch: 1;
+        PageHeader {
+            title: "Mapa de la RAM";
+            subtitle: "Cada bloque ocupa lo que usa. Haz clic en uno para ver qué es y qué puedes hacer.";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Chip { text: "En uso"; note: ""; active: Logic.map-used; clicked => { Logic.map-used = true; Logic.view-changed(); } }
+            Chip { text: "Toda la RAM"; note: ""; active: !Logic.map-used; clicked => { Logic.map-used = false; Logic.view-changed(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        area := Rectangle {
+            vertical-stretch: 1;
+            min-height: 120px;
+            init => { Logic.map-resized(self.width / 1px, self.height / 1px); }
+            changed width => { Logic.map-resized(self.width / 1px, self.height / 1px); }
+            changed height => { Logic.map-resized(self.width / 1px, self.height / 1px); }
+            for cell[i] in Logic.map: MapBlock {
+                data: cell;
+                changed hovered => { if (self.hovered) { root.over = i; } else if (root.over == i) { root.over = -1; } }
+                picked => { if (cell.key != "") { Logic.select(cell.key); } else if (cell.group == 2) { Logic.page = 5; Logic.view-changed(); } }
+            }
+        }
+        HorizontalLayout {
+            height: 20px;
+            spacing: 16px;
+            if root.over >= 0 && root.over < Logic.map.length: Label {
+                text: Logic.map[root.over].name + " · " + Logic.map[root.over].size + (Logic.map[root.over].what != "" ? " · " + Logic.map[root.over].what : "");
+                color: Theme.text; font-size: 12.5px; horizontal-stretch: 1; min-width: 60px; preferred-width: 60px;
+            }
+            if root.over < 0 || root.over >= Logic.map.length: HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                for item in Logic.map-used ? [{ t: Theme.programs, n: "Tus programas" }, { t: Theme.windows, n: "Windows" }, { t: Theme.shared, n: "Núcleo y compartida" }] : [{ t: Theme.programs, n: "Tus programas" }, { t: Theme.windows, n: "Windows" }, { t: Theme.shared, n: "Núcleo y compartida" }, { t: Theme.cache, n: "Caché" }, { t: Theme.free, n: "Libre" }]: HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 3px; background: item.t; } }
+                    Label { text: item.n; color: Theme.muted; font-size: 12px; }
+                }
+            }
+        }
+    }
+    if Logic.detail.key != "": DetailPanel {}
+}
+
 component AppsPage inherits HorizontalLayout {
     VerticalLayout {
         padding: 26px;
@@ -1572,6 +1657,7 @@ export component AppWindow inherits Window {
             if Logic.page == 5: KernelPage { width: 100%; height: 100%; }
             if Logic.page == 3: StartupPage { width: 100%; height: 100%; }
             if Logic.page == 4: OptimizePage { width: 100%; height: 100%; }
+            if Logic.page == 9: MapPage { width: 100%; height: 100%; }
             if Logic.page == 8: AutoPage { width: 100%; height: 100%; }
             if Logic.page == 6: SettingsPage { width: 100%; height: 100%; }
         }

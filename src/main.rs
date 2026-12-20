@@ -9,6 +9,7 @@ mod rules;
 mod settings;
 mod store;
 mod tray;
+mod treemap;
 mod ui;
 mod update;
 mod verdict;
