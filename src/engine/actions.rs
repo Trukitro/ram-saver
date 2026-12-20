@@ -10,6 +10,7 @@ use super::{
     process::{ProcessReader, creation_time, is_critical},
     win::{Handle, enable_privilege, wide},
 };
+use crate::journal::{self, Origin};
 use std::{
     ffi::c_void,
     mem::size_of,
@@ -19,6 +20,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{HWND, WAIT_TIMEOUT},
+    Storage::Packaging::Appx::GetApplicationUserModelId,
     System::{
         ProcessStatus::EmptyWorkingSet,
         Threading::{
@@ -97,9 +99,55 @@ fn has_open_window(hwnds: &[isize]) -> bool {
 /// Primero lo pide con educación (como pulsar la X) y da tiempo a guardar. Si el
 /// programa deja una ventana abierta —normalmente «¿quieres guardar?»— se respeta,
 /// salvo que el usuario haya elegido forzar.
-pub fn close(app: &App, force: bool) -> Outcome {
+pub fn close(app: &App, force: bool, origin: Origin) -> Outcome {
+    // Hay que averiguarlo mientras sigue abierto.
+    let launch = launcher(app);
+    let (outcome, freed) = close_inner(app, force);
+    journal::closed(app, if freed > 0 { launch } else { String::new() }, origin, freed, &outcome);
+    outcome
+}
+
+/// Lo que hay que ejecutar para volver a abrir un programa.
+fn launcher(app: &App) -> String {
+    // Solos no abren nada útil: sin el archivo con el que se lanzaron no sirven.
+    const HOSTS: &[&str] =
+        &["python.exe", "pythonw.exe", "java.exe", "javaw.exe", "node.exe", "wscript.exe", "cscript.exe", "mshta.exe"];
+    if HOSTS.contains(&app.exe.to_lowercase().as_str()) {
+        return String::new();
+    }
+    if !app.path.to_lowercase().contains(r"\windowsapps\") {
+        // Una pieza de Windows sin ventana no se abre a mano: Windows la lanza cuando la necesita.
+        return if app.windows && app.hwnds.is_empty() { String::new() } else { app.path.clone() };
+    }
+    // Las apps de la Store solo se pueden abrir por su identificador.
+    let id = app.members.iter().find_map(|m| {
+        let h = open_verified(m.target, 0)?;
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let status = unsafe { GetApplicationUserModelId(h.0, &mut len, buf.as_mut_ptr()) };
+        (status == 0).then(|| super::win::from_wide(&buf))
+    });
+    id.map(|id| format!(r"shell:AppsFolder\{id}")).unwrap_or_default()
+}
+
+/// Vuelve a abrir un programa cerrado.
+pub fn launch(name: &str, target: &str) -> Outcome {
+    let store = target.starts_with(r"shell:AppsFolder\");
+    if target.contains('"') || !store && !std::path::Path::new(target).is_file() {
+        return failed(format!("No se encontró {name}: puede que se haya actualizado o desinstalado."));
+    }
+    // A través del Explorador: así se abre sin permisos de administrador aunque RAM Saver los tenga.
+    use std::os::windows::process::CommandExt;
+    match std::process::Command::new("explorer.exe").raw_arg(format!("\"{target}\"")).spawn() {
+        Ok(_) => done(format!("Abriendo {name}…")),
+        Err(e) => failed(format!("No se pudo abrir {name}: {e}")),
+    }
+}
+
+/// Devuelve también los bytes recuperados.
+fn close_inner(app: &App, force: bool) -> (Outcome, u64) {
     if app.safety == Safety::Protected || app.members.iter().any(|m| is_critical(m.target.pid)) {
-        return failed(format!("{} está protegido: cerrarlo podría bloquear Windows.", app.name));
+        return (failed(format!("{} está protegido: cerrarlo podría bloquear Windows.", app.name)), 0);
     }
     let targets = app.targets();
     let closed_at = note_closed(&app.key);
@@ -120,10 +168,9 @@ pub fn close(app: &App, force: bool) -> Outcome {
             sleep(Duration::from_millis(150));
         }
         if has_open_window(&app.hwnds) {
-            return failed(format!(
-                "{} sigue abierto: puede estar preguntándote si quieres guardar. Mira su ventana.",
-                app.name
-            ));
+            let message =
+                format!("{} sigue abierto: puede estar preguntándote si quieres guardar. Mira su ventana.", app.name);
+            return (failed(message), 0);
         }
     }
 
@@ -135,15 +182,16 @@ pub fn close(app: &App, force: bool) -> Outcome {
 
     let alive = targets.iter().filter(|&&t| is_alive(t)).count();
     let freed: u64 = targets.iter().filter(|&&t| !is_alive(t)).map(|t| t.private).sum();
-    if alive == 0 && !app.path.is_empty() && reopened(app, closed_at) {
-        failed(format!("{} se cerró, pero se volvió a abrir solo: otro programa lo mantiene activo. Desactívalo en sus ajustes.", app.name))
+    let outcome = if alive == 0 && !app.path.is_empty() && reopened(app, closed_at) {
+        return (failed(format!("{} se cerró, pero se volvió a abrir solo: otro programa lo mantiene activo. Desactívalo en sus ajustes.", app.name)), 0);
     } else if alive == 0 {
         done(format!("{} cerrado. Recuperaste {}.", app.name, human(freed)))
     } else if alive < targets.len() {
         done(format!("{} cerrado en parte: {} recuperados, {alive} procesos siguen activos.", app.name, human(freed)))
     } else {
         failed(format!("Windows no permitió cerrar {}. Prueba como administrador.", app.name))
-    }
+    };
+    (outcome, freed)
 }
 
 /// Algunos programas tienen un vigilante que los reabre al momento.
@@ -153,10 +201,10 @@ fn reopened(app: &App, closed_at: i64) -> bool {
     reader.read().iter().any(|p| p.created >= closed_at && p.windows.is_empty() && p.path == app.path)
 }
 
-pub fn close_many(apps: &[App]) -> Outcome {
+pub fn close_many(apps: &[App], origin: Origin) -> Outcome {
     let before: u64 = apps.iter().map(|a| a.private).sum();
     let outcomes: Vec<(String, u64, bool)> = std::thread::scope(|s| {
-        let jobs: Vec<_> = apps.iter().map(|a| (a, s.spawn(|| close(a, false).ok))).collect();
+        let jobs: Vec<_> = apps.iter().map(|a| (a, s.spawn(|| close(a, false, origin).ok))).collect();
         jobs.into_iter().map(|(a, j)| (a.name.clone(), a.private, j.join().unwrap_or(false))).collect()
     });
     let freed: u64 = outcomes.iter().filter(|o| o.2).map(|o| o.1).sum();
@@ -182,7 +230,7 @@ pub fn end_process(app: &App, pid: u32) -> Outcome {
         path: String::new(),
         ..app.clone()
     };
-    close(&one, true)
+    journal::note(&app.name, Some(app), Origin::User, close_inner(&one, true).0)
 }
 
 fn trim(targets: &[Target]) {
@@ -341,18 +389,18 @@ mod tests {
         let (mut child, mut app) = victim();
         // ping.exe vive en C:\Windows: protegido.
         assert_eq!(app.safety, Safety::Protected);
-        assert!(!close(&app, true).ok);
+        assert!(!close(&app, true, Origin::User).ok);
         assert!(child.try_wait().unwrap().is_none(), "no debía cerrarse");
 
         app.safety = Safety::Caution;
         // Identidad equivocada: simula un PID reciclado.
         let real = app.members[0].target.created;
         app.members[0].target.created = real + 1;
-        close(&app, true);
+        close(&app, true, Origin::User);
         assert!(child.try_wait().unwrap().is_none(), "un PID reciclado no debe cerrarse");
 
         app.members[0].target.created = real;
-        let r = close(&app, true);
+        let r = close(&app, true, Origin::User);
         assert!(r.ok, "{}", r.message);
         assert!(child.wait().is_ok());
     }

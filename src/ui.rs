@@ -5,6 +5,7 @@
 
 use crate::{
     clock,
+    journal::{self, Kind, Origin},
     history::{self, DAY, History, Recorder, Sample},
     settings::{ALERT_LIMIT, ALERTS, CHECK_UPDATES, CLOSE_TO_TRAY, SAVE_HISTORY, TRAY_HINT_SHOWN},
     store,
@@ -64,6 +65,7 @@ enum Pending {
     StopService(String),
     Parts,
     ClearHistory,
+    ClearLog,
 }
 
 #[derive(Default)]
@@ -75,6 +77,7 @@ struct Models {
     kernel: Rc<VecModel<KernelRow>>,
     kernel_tabs: Rc<VecModel<KernelTab>>,
     hist_peaks: Rc<VecModel<HistTick>>,
+    log: Rc<VecModel<LogRow>>,
     hist_ticks: Rc<VecModel<HistTick>>,
     hist_episodes: Rc<VecModel<HistRow>>,
     hist_apps: Rc<VecModel<HistRow>>,
@@ -141,6 +144,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     l.set_members(models.members.clone().into());
     l.set_parts(models.parts.clone().into());
     l.set_kernel_tabs(models.kernel_tabs.clone().into());
+    l.set_log(models.log.clone().into());
     l.set_hist_peaks(models.hist_peaks.clone().into());
     l.set_hist_ticks(models.hist_ticks.clone().into());
     l.set_hist_episodes(models.hist_episodes.clone().into());
@@ -183,6 +187,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
 
     MINIMIZED.store(hidden, Ordering::Relaxed);
     history::open(SAVE_HISTORY.on());
+    journal::open();
     tray::start(|event| {
         let _ = slint::invoke_from_event_loop(move || on_tray(event));
     });
@@ -333,7 +338,9 @@ fn sampler(rx: mpsc::Receiver<()>) {
                 tray::notify(title, body);
             }
             let startup = (forced || tick.is_multiple_of(5)).then(startup::list);
-            let paths = snapshot.apps.iter().map(|a| &a.path).chain(startup.iter().flatten().map(|s| &s.exe));
+            let logged: Vec<String> = journal::entries().into_iter().map(|e| e.path).collect();
+            let paths = snapshot.apps.iter().map(|a| &a.path);
+            let paths = paths.chain(startup.iter().flatten().map(|s| &s.exe)).chain(&logged);
             let mut icons = Vec::new();
             for path in paths {
                 if !path.is_empty() && sent_icons.insert(path.clone()) {
@@ -382,7 +389,7 @@ fn apply(u: Update) {
         s.render_startup(l);
         s.render_services();
         s.refresh_kernel(l);
-        if s.hist_drawn != clock::now() {
+        if s.hist_drawn != clock::now() || l.get_hist_tab() == 1 {
             s.render_history(l);
         }
     });
@@ -647,6 +654,9 @@ impl State {
         if l.get_page() != 7 {
             return;
         }
+        if l.get_hist_tab() == 1 {
+            return self.render_log(l);
+        }
         let now = clock::now();
         self.hist_drawn = now;
         let days = [1, 7, 30][l.get_hist_range().clamp(0, 2) as usize];
@@ -655,6 +665,33 @@ impl State {
         l.set_hist_limit(limit / 100.0);
         sync(&self.models.hist_ticks, time_ticks(start, days));
         history::with(|h| self.render_samples(l, h, h.since(start), start, days * DAY, limit));
+    }
+
+    fn render_log(&self, l: &Logic) {
+        let all = journal::entries();
+        let month = clock::now().saturating_sub(30 * DAY);
+        let freed: u64 = all.iter().filter(|e| e.minute >= month).map(|e| e.mb as u64 * MB).sum();
+        l.set_log_freed(format!("{} recuperados en los últimos 30 días.", human(freed)).into());
+        let rows = all.iter().take(100).map(|e| LogRow {
+            name: e.name.as_str().into(),
+            sub: match (e.kind, e.ok) {
+                (Kind::Close, true) => format!("{} · Cerrado", clock::moment(e.minute)),
+                _ => format!("{} · {}", clock::moment(e.minute), e.message),
+            }
+            .into(),
+            value: if e.mb > 0 { human(e.mb as u64 * MB).into() } else { SharedString::new() },
+            origin: match e.origin {
+                Origin::User => "",
+                Origin::Rule => "Regla",
+                Origin::Game => "Modo juego",
+            }
+            .into(),
+            ok: e.ok,
+            // Si ya está abierto otra vez, no hay nada que reabrir.
+            launch: if self.snapshot.app(&e.key).is_none() { e.launch.as_str().into() } else { SharedString::new() },
+            icon: self.icon(&e.path),
+        });
+        sync(&self.models.log, rows.collect());
     }
 
     fn render_samples(&self, l: &Logic, h: &History, samples: &[Sample], start: u32, length: u32, limit: f32) {
@@ -824,7 +861,7 @@ impl State {
     }
 
     fn close_parts(&mut self, l: &Logic) {
-        let Some(app) = self.snapshot.app(&self.selected) else { return };
+        let Some(app) = self.snapshot.app(&self.selected).cloned() else { return };
         let all = app.targets();
         let chosen: Vec<Tab> = self.tabs.iter().filter(|t| self.checked.contains(&t.id)).cloned().collect();
         let extensions: Vec<_> = app
@@ -836,7 +873,7 @@ impl State {
         self.run_then(
             l,
             "Cerrando lo que elegiste…".into(),
-            move || tabs::close_selected(&all, &chosen, &extensions),
+            move || journal::note(&app.name, Some(&app), Origin::User, tabs::close_selected(&all, &chosen, &extensions)),
             |s, _| {
                 s.checked.clear();
                 s.refresh_tabs(true);
@@ -963,7 +1000,7 @@ impl State {
     }
 
     fn start_close(&self, l: &Logic, app: App, force: bool) {
-        self.run(l, format!("Cerrando {}…", app.name), move || actions::close(&app, force));
+        self.run(l, format!("Cerrando {}…", app.name), move || actions::close(&app, force, Origin::User));
     }
 
     /// Abre la ficha de un programa en su página.
@@ -1017,6 +1054,15 @@ fn connect(l: &Logic) {
             history::set_saving(SAVE_HISTORY.on());
             show_settings(l);
         });
+    });
+    l.on_clear_log(|| {
+        with(|s, l| {
+            let body = "Ya no podrás reabrir desde aquí lo que se cerró. No se puede deshacer.";
+            s.ask(l, Pending::ClearLog, "¿Borrar el registro?".into(), body.into(), "Borrar", true);
+        });
+    });
+    l.on_reopen(|name, target| {
+        with(|s, l| s.run(l, format!("Abriendo {name}…"), move || actions::launch(&name, &target)));
     });
     l.on_clear_history(|| {
         with(|s, l| {
@@ -1090,7 +1136,7 @@ fn connect(l: &Logic) {
             let Some(app) = s.snapshot.app(&s.selected).cloned() else { return };
             let on = !s.efficient.contains(&app.key);
             let key = app.key.clone();
-            let job = move || actions::set_efficiency(&app, on);
+            let job = move || journal::note(&app.name, Some(&app), Origin::User, actions::set_efficiency(&app, on));
             s.run_then(l, "Aplicando…".into(), job, move |s, ok| {
                 if ok && on {
                     s.efficient.insert(key);
@@ -1165,7 +1211,7 @@ fn connect(l: &Logic) {
                 }
                 Some(Pending::QuickFix) => {
                     let apps = s.picked();
-                    s.run(l, format!("Cerrando {} programas…", apps.len()), move || actions::close_many(&apps));
+                    s.run(l, format!("Cerrando {} programas…", apps.len()), move || actions::close_many(&apps, Origin::User));
                 }
                 Some(Pending::StopService(name)) => {
                     s.run(l, "Deteniendo el servicio…".into(), move || match services::stop(&name) {
@@ -1177,6 +1223,10 @@ fn connect(l: &Logic) {
                     history::clear();
                     s.render_history(l);
                 }
+                Some(Pending::ClearLog) => {
+                    journal::clear();
+                    s.render_history(l);
+                }
                 Some(Pending::Parts) => s.close_parts(l),
                 None => {}
             }
@@ -1186,7 +1236,9 @@ fn connect(l: &Logic) {
         with(|s, l| {
             let level = [Level::Gentle, Level::Deep, Level::Full][level.clamp(0, 2) as usize];
             let apps = s.snapshot.apps.clone();
-            s.run(l, "Optimizando la memoria…".into(), move || actions::optimize(level, &apps));
+            s.run(l, "Optimizando la memoria…".into(), move || {
+                journal::note("Optimizar la memoria", None, Origin::User, actions::optimize(level, &apps))
+            });
         });
     });
     l.on_toggle_startup(|i| {

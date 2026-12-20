@@ -21,6 +21,8 @@ export struct KernelTab { name: string, mem: string }
 
 // Punto del historial: `x` e `y` de 0 a 1. `gap`: aquí empieza un tramo nuevo (el PC estaba apagado).
 export struct HistPoint { x: float, y: float, gap: bool, when: string, who: string }
+// Acción del registro. `launch`: con qué se vuelve a abrir (vacío: no se puede).
+export struct LogRow { name: string, sub: string, value: string, origin: string, ok: bool, launch: string, icon: image }
 export struct HistTick { x: float, y: float, label: string }
 export struct HistRow { key: string, name: string, sub: string, value: string, ratio: float, icon: image }
 
@@ -102,6 +104,10 @@ export global Logic {
     in property <[HistPoint]> app-points;
     in property <string> app-max;
     in property <string> app-leak;
+    // Pestaña de la página Historial: 0 = uso, 1 = acciones.
+    in-out property <int> hist-tab: 0;
+    in property <[LogRow]> log;
+    in property <string> log-freed;
     in-out property <int> hist-range: 0;
     in property <[HistPoint]> hist-points;
     in property <[HistTick]> hist-ticks;
@@ -167,6 +173,8 @@ export global Logic {
     callback open-site();
     callback toggle-save-history();
     callback clear-history();
+    callback clear-log();
+    callback reopen(string, string);
     pure callback hist-path([HistPoint], length, length, bool) -> string;
     pure callback hist-index([HistPoint], float) -> int;
     pure callback chart([float], length, length, bool) -> string;

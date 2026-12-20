@@ -3,6 +3,7 @@
 mod clock;
 mod engine;
 mod history;
+mod journal;
 mod settings;
 mod store;
 mod tray;

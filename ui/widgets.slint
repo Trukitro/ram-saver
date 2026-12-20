@@ -153,6 +153,24 @@ export component AppIcon inherits Rectangle {
     }
 }
 
+// Pestaña dentro de una página.
+export component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 34px;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        Label { text: root.text; color: root.active ? Theme.text : touch.has-hover ? Theme.muted : Theme.faint; font-weight: 600; font-size: 13.5px; }
+    }
+    Rectangle { y: parent.height - 2px; height: 2px; border-radius: 1px; background: root.active ? Theme.programs : transparent; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component Chip inherits Rectangle {
     in property <string> text;
     in property <int> count;

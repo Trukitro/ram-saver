@@ -1,6 +1,6 @@
 import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
-import { Theme, Label, Icon, Btn, IconBtn, Badge, AppIcon, Check, Chip, Toggle, PageHeader } from "widgets.slint";
-import { Logic, AppRow, HistPoint, HistRow, KernelRow, IssueRow, Dialog } from "logic.slint";
+import { Theme, Label, Icon, Btn, IconBtn, Badge, AppIcon, Check, Chip, Tab, Toggle, PageHeader } from "widgets.slint";
+import { Logic, AppRow, HistPoint, HistRow, KernelRow, LogRow, IssueRow, Dialog } from "logic.slint";
 export { Logic }
 
 component NavItem inherits Rectangle {
@@ -433,6 +433,102 @@ component HistItem inherits Rectangle {
     }
 }
 
+component UsageTab inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+    HorizontalLayout {
+        spacing: 8px;
+        for name[i] in ["24 horas", "7 días", "30 días"]: Chip {
+            text: name;
+            note: "";
+            active: Logic.hist-range == i;
+            clicked => { Logic.hist-range = i; Logic.view-changed(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Btn { text: "Borrar historial"; enabled: Logic.hist-points.length > 0; clicked => { Logic.clear-history(); } }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Stat { name: "Media"; value: Logic.hist-avg; note: "con RAM Saver abierto"; }
+        Stat { name: "Máximo"; value: Logic.hist-peak; note: Logic.hist-peak-when; }
+        Stat { name: "Por encima del límite"; value: Logic.hist-critical; note: "Límite de aviso: " + Logic.alert-limit + " %"; }
+    }
+    Rectangle {
+        background: Theme.panel;
+        border-radius: 12px;
+        VerticalLayout {
+            padding: 16px;
+            if Logic.hist-points.length > 1: HistChart { height: 230px; points: Logic.hist-points; limit: Logic.hist-limit; }
+            if Logic.hist-points.length < 2: Label { height: 120px; text: "Aún no hay datos. Se guarda un punto por minuto mientras RAM Saver esté abierto, también en la bandeja."; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 20px;
+        VerticalLayout {
+            horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 2px;
+            Label { text: "Quién usó más, de media"; font-size: 15px; font-weight: 600; height: 30px; }
+            for row in Logic.hist-apps: HistItem { data: row; bar: true; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 2px;
+            Label { text: "Momentos críticos"; font-size: 15px; font-weight: 600; height: 30px; }
+            for row in Logic.hist-episodes: HistItem { data: row; }
+            if Logic.hist-episodes.length == 0: Label { text: "Ninguno: no pasaste del límite."; color: Theme.muted; height: 40px; }
+        }
+    }
+}
+
+component LogTab inherits VerticalLayout {
+    spacing: 10px;
+    alignment: start;
+    HorizontalLayout {
+        spacing: 8px;
+        Label { text: Logic.log-freed; color: Theme.muted; horizontal-stretch: 1; }
+        Btn { text: "Borrar registro"; enabled: Logic.log.length > 0; clicked => { Logic.clear-log(); } }
+    }
+    if Logic.log.length == 0: Rectangle {
+        height: 120px;
+        border-radius: 12px;
+        background: Theme.panel;
+        Label { text: "Aquí verás lo que cierre RAM Saver y podrás volver a abrirlo."; color: Theme.muted; horizontal-alignment: center; }
+    }
+    for row in Logic.log: Rectangle {
+        height: 54px;
+        border-radius: 8px;
+        background: Theme.panel;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; AppIcon { icon: row.icon; } }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                min-width: 80px;
+                preferred-width: 80px;
+                Label { text: row.name; font-weight: 500; }
+                Label { text: row.sub; color: row.ok ? Theme.faint : Theme.warn; font-size: 11.5px; }
+            }
+            if row.origin != "": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 20px;
+                    border-radius: 10px;
+                    background: Theme.hover;
+                    HorizontalLayout { padding-left: 8px; padding-right: 8px; Label { text: row.origin; color: Theme.muted; font-size: 11px; } }
+                }
+            }
+            Label { text: row.value; font-weight: 600; width: 70px; horizontal-alignment: right; }
+            VerticalLayout {
+                alignment: center;
+                width: 92px;
+                if row.launch != "": Btn { text: "Reabrir"; enabled: Logic.busy == ""; clicked => { Logic.reopen(row.name, row.launch); } }
+            }
+        }
+    }
+}
+
 component HistoryPage inherits ScrollView {
     content-width: self.visible-width;
     VerticalLayout {
@@ -441,48 +537,19 @@ component HistoryPage inherits ScrollView {
         alignment: start;
         PageHeader {
             title: "Historial";
-            subtitle: "Cuánta RAM has usado, cuándo se llenó y quién la ocupaba. Se queda en tu PC.";
+            subtitle: "Cuánta RAM has usado, quién la ocupaba y qué ha cerrado la app. Se queda en tu PC.";
         }
         HorizontalLayout {
-            spacing: 8px;
-            for name[i] in ["24 horas", "7 días", "30 días"]: Chip {
+            spacing: 22px;
+            alignment: start;
+            for name[i] in ["Uso de RAM", "Acciones"]: Tab {
                 text: name;
-                note: "";
-                active: Logic.hist-range == i;
-                clicked => { Logic.hist-range = i; Logic.view-changed(); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            Btn { text: "Borrar historial"; enabled: Logic.hist-points.length > 0; clicked => { Logic.clear-history(); } }
-        }
-        HorizontalLayout {
-            spacing: 10px;
-            Stat { name: "Media"; value: Logic.hist-avg; note: "con RAM Saver abierto"; }
-            Stat { name: "Máximo"; value: Logic.hist-peak; note: Logic.hist-peak-when; }
-            Stat { name: "Por encima del límite"; value: Logic.hist-critical; note: "Límite de aviso: " + Logic.alert-limit + " %"; }
-        }
-        Rectangle {
-            background: Theme.panel;
-            border-radius: 12px;
-            VerticalLayout {
-                padding: 16px;
-                if Logic.hist-points.length > 1: HistChart { height: 230px; points: Logic.hist-points; limit: Logic.hist-limit; }
-                if Logic.hist-points.length < 2: Label { height: 120px; text: "Aún no hay datos. Se guarda un punto por minuto mientras RAM Saver esté abierto, también en la bandeja."; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+                active: Logic.hist-tab == i;
+                clicked => { Logic.hist-tab = i; Logic.view-changed(); }
             }
         }
-        HorizontalLayout {
-            spacing: 20px;
-            VerticalLayout {
-                horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 2px;
-                Label { text: "Quién usó más, de media"; font-size: 15px; font-weight: 600; height: 30px; }
-                for row in Logic.hist-apps: HistItem { data: row; bar: true; }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1; preferred-width: 100px; alignment: start; spacing: 2px;
-                Label { text: "Momentos críticos"; font-size: 15px; font-weight: 600; height: 30px; }
-                for row in Logic.hist-episodes: HistItem { data: row; }
-                if Logic.hist-episodes.length == 0: Label { text: "Ninguno: no pasaste del límite."; color: Theme.muted; height: 40px; }
-            }
-        }
+        if Logic.hist-tab == 0: UsageTab {}
+        if Logic.hist-tab == 1: LogTab {}
     }
 }
 

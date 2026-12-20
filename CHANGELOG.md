@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.9.0] - 2026-12-20
+
+### Añadido
+- Registro de acciones en Historial: qué se cerró, cuándo y cuánta RAM se recuperó.
+- Botón «Reabrir» para volver a abrir lo que se cerró, también apps de la Store.
+
 ## [0.8.0] - 2026-12-20
 
 ### Añadido
