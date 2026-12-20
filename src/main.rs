@@ -1,13 +1,14 @@
 #![windows_subsystem = "windows"]
 
 mod engine;
+mod settings;
+mod tray;
 mod ui;
 
 use engine::win::wide;
 use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
     System::Threading::CreateMutexW,
-    UI::WindowsAndMessaging::{FindWindowW, SW_RESTORE, SetForegroundWindow, ShowWindow},
 };
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -18,23 +19,18 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     // Una sola ventana; al reabrir como administrador la anterior se está cerrando.
     if already_running() && !has("--relaunch") {
+        if !has(engine::startup::TRAY_FLAG) {
+            tray::open_running();
+        }
         return Ok(());
     }
-    ui::run()
+    ui::run(has(engine::startup::TRAY_FLAG))
 }
 
 fn already_running() -> bool {
     unsafe {
         CreateMutexW(std::ptr::null(), 0, wide("Local\\RamSaver").as_ptr());
-        if GetLastError() != ERROR_ALREADY_EXISTS {
-            return false;
-        }
-        let hwnd = FindWindowW(std::ptr::null(), wide("RAM Saver").as_ptr());
-        if !hwnd.is_null() {
-            ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
-        }
-        true
+        GetLastError() == ERROR_ALREADY_EXISTS
     }
 }
 

@@ -138,6 +138,33 @@ pub fn set_enabled(item: &StartupItem, enabled: bool) -> Result<(), String> {
     }
 }
 
+/// Abre RAM Saver directamente en la bandeja.
+pub const TRAY_FLAG: &str = "--tray";
+const OWN_ID: &str = "RAM Saver";
+
+/// ¿Arranca RAM Saver con Windows?
+pub fn autostart() -> bool {
+    let listed = open(false, RUN).is_some_and(|k| values(&k).iter().any(|(id, ..)| id == OWN_ID));
+    listed && is_enabled(false, "Run", OWN_ID)
+}
+
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    let (key, name) = (wide(RUN), wide(OWN_ID));
+    let status = if on {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let command = wide(&format!("\"{}\" {TRAY_FLAG}", exe.display()));
+        let bytes = (command.len() * 2) as u32;
+        // Si se desactivó desde el Administrador de tareas, también hay que volver a permitirlo.
+        let own = StartupItem { id: OWN_ID.into(), exe: String::new(), enabled: false, machine: false, approved_key: "Run" };
+        set_enabled(&own, true)?;
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, command.as_ptr() as *const c_void, bytes) }
+    } else {
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) }
+    };
+    // 2: no existía, que es lo que se quería.
+    if status == ERROR_SUCCESS || (!on && status == 2) { Ok(()) } else { Err(format!("Windows rechazó el cambio (código {status}).")) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

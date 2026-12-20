@@ -55,6 +55,7 @@ component Sidebar inherits Rectangle {
         NavItem { page: 5; text: "Núcleo y compartida"; icon: @image-url("icons/kernel.svg"); }
         NavItem { page: 3; text: "Arranque"; icon: @image-url("icons/startup.svg"); }
         NavItem { page: 4; text: "Optimizar"; icon: @image-url("icons/optimize.svg"); }
+        NavItem { page: 6; text: "Ajustes"; icon: @image-url("icons/settings.svg"); }
         Rectangle { vertical-stretch: 1; }
         if !Logic.admin: VerticalLayout {
             spacing: 9px;
@@ -799,6 +800,76 @@ component OptimizePage inherits ScrollView {
     }
 }
 
+// ── Ajustes ─────────────────────────────────────────────────────────────
+
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> what;
+    in property <bool> checked;
+    callback toggled;
+    border-radius: 10px;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Label { text: root.title; font-size: 14px; font-weight: 600; }
+                Text { text: root.what; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+            }
+            VerticalLayout { alignment: center; Toggle { label: root.title; checked: root.checked; toggled => { root.toggled(); } } }
+        }
+        @children
+    }
+}
+
+component SettingsPage inherits ScrollView {
+    content-width: self.visible-width;
+    VerticalLayout {
+        padding: 26px;
+        spacing: 10px;
+        alignment: start;
+        PageHeader {
+            title: "Ajustes";
+            subtitle: "RAM Saver vive en la bandeja, junto al reloj. El icono muestra cuánta RAM usas al pasar el ratón.";
+        }
+        Rectangle { height: 6px; }
+        SettingRow {
+            title: "Avisarme cuando la RAM se llene";
+            what: "Un aviso de Windows si se mantiene por encima del límite. No se repite hasta que baje y vuelva a subir.";
+            checked: Logic.alerts;
+            toggled => { Logic.toggle-alerts(); }
+            if Logic.alerts: HorizontalLayout {
+                spacing: 8px;
+                for n in [70, 80, 85, 90, 95]: Chip {
+                    text: n + " %";
+                    note: "";
+                    active: Logic.alert-limit == n;
+                    clicked => { Logic.set-alert-limit(n); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Btn { text: "Probar aviso"; clicked => { Logic.test-alert(); } }
+            }
+        }
+        SettingRow {
+            title: "Seguir en la bandeja al cerrar la ventana";
+            what: "Necesario para que los avisos funcionen. Para salir del todo: clic derecho en el icono y Salir.";
+            checked: Logic.close-to-tray;
+            toggled => { Logic.toggle-close-to-tray(); }
+        }
+        SettingRow {
+            title: "Abrir con Windows";
+            what: "Arranca en la bandeja, sin mostrar la ventana.";
+            checked: Logic.autostart;
+            toggled => { Logic.toggle-autostart(); }
+        }
+    }
+}
+
 // ── Diálogos y avisos ───────────────────────────────────────────────────
 
 component DialogLayer inherits Rectangle {
@@ -924,6 +995,7 @@ export component AppWindow inherits Window {
             if Logic.page == 5: KernelPage { width: 100%; height: 100%; }
             if Logic.page == 3: StartupPage { width: 100%; height: 100%; }
             if Logic.page == 4: OptimizePage { width: 100%; height: 100%; }
+            if Logic.page == 6: SettingsPage { width: 100%; height: 100%; }
         }
     }
     if Logic.busy != "" || Logic.toast != "": Toast {

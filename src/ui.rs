@@ -3,6 +3,10 @@
 //! Un hilo lee el sistema y envía instantáneas; las acciones corren en su propio
 //! hilo. La interfaz nunca espera a Windows.
 
+use crate::{
+    settings::{ALERT_LIMIT, ALERTS, CLOSE_TO_TRAY, TRAY_HINT_SHOWN},
+    tray::{self, Alarm, Status},
+};
 use crate::engine::{
     actions::{self, Level, Outcome},
     analyze::{Analyzer, App, Fix, MB, Severity, Snapshot, human},
@@ -15,7 +19,7 @@ use crate::engine::{
     tabs::{self, Tab},
     win,
 };
-use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, VecModel};
 use std::{
     cell::RefCell,
     cmp::Reverse,
@@ -110,7 +114,8 @@ fn with(f: impl FnOnce(&mut State, &Logic)) {
     })
 }
 
-pub fn run() -> Result<(), slint::PlatformError> {
+/// `hidden`: empieza solo con el icono de la bandeja.
+pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     let (tx, rx) = mpsc::channel();
     let models = Models::default();
@@ -128,7 +133,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
     l.set_picks(models.picks.clone().into());
     l.set_history(models.history.clone().into());
     l.set_seconds_per_sample(TICK.as_secs() as i32);
+    l.set_autostart(startup::autostart());
+    show_settings(&l);
     connect(&l);
+    ui.window().on_close_requested(close_requested);
 
     STATE.set(Some(State {
         ui: ui.as_weak(),
@@ -152,8 +160,100 @@ pub fn run() -> Result<(), slint::PlatformError> {
         toast_timer: Timer::default(),
     }));
 
+    MINIMIZED.store(hidden, Ordering::Relaxed);
+    tray::start(|event| {
+        let _ = slint::invoke_from_event_loop(move || on_tray(event));
+    });
     std::thread::spawn(move || sampler(rx));
-    ui.run()
+    if !hidden {
+        ui.show()?;
+    }
+    let result = slint::run_event_loop_until_quit();
+    tray::stop();
+    result
+}
+
+// ── Bandeja y ajustes ───────────────────────────────────────────────────
+
+fn show_settings(l: &Logic) {
+    l.set_alerts(ALERTS.on());
+    l.set_alert_limit(ALERT_LIMIT.get() as i32);
+    l.set_close_to_tray(CLOSE_TO_TRAY.on());
+}
+
+fn close_requested() -> CloseRequestResponse {
+    if !CLOSE_TO_TRAY.on() || !tray::is_active() {
+        let _ = slint::quit_event_loop();
+        return CloseRequestResponse::HideWindow;
+    }
+    MINIMIZED.store(true, Ordering::Relaxed);
+    if !TRAY_HINT_SHOWN.on() {
+        TRAY_HINT_SHOWN.set(1);
+        tray::notify(
+            "RAM Saver sigue aquí".into(),
+            "Te avisará si la RAM se llena. Para salir del todo: clic derecho en el icono y Salir.".into(),
+        );
+    }
+    CloseRequestResponse::HideWindow
+}
+
+fn on_tray(event: tray::Event) {
+    match event {
+        tray::Event::Open => show_window(None),
+        tray::Event::QuickFix => {
+            show_window(Some(0));
+            // Fuera de `with`: el propio botón vuelve a pedir el estado.
+            let ui = STATE.with_borrow(|s| s.as_ref().and_then(|s| s.ui.upgrade()));
+            if let Some(ui) = ui {
+                ui.global::<Logic>().invoke_open_quick_fix();
+            }
+        }
+        tray::Event::ToggleAlerts => with(|s, l| {
+            ALERTS.set(!ALERTS.on() as u32);
+            show_settings(l);
+            let _ = s.refresh.send(());
+        }),
+        tray::Event::Quit => {
+            let _ = slint::quit_event_loop();
+        }
+    }
+}
+
+fn show_window(page: Option<i32>) {
+    with(|s, l| {
+        let Some(ui) = s.ui.upgrade() else { return };
+        if let Some(page) = page {
+            l.set_page(page);
+        }
+        MINIMIZED.store(false, Ordering::Relaxed);
+        let _ = ui.show();
+        ui.window().set_minimized(false);
+        let _ = s.refresh.send(());
+    });
+    // La ventana se crea de nuevo al mostrarla: se trae al frente cuando ya existe.
+    Timer::single_shot(Duration::from_millis(60), || win::bring_to_front("RAM Saver"));
+}
+
+/// Texto del aviso: cuánto queda, quién gasta más y qué se puede hacer.
+fn alert_text(s: &Snapshot) -> (String, String) {
+    let mut body = format!("Quedan {} libres.", human(s.memory.available));
+    if let Some(top) = s.apps.iter().find(|a| !a.windows) {
+        body += &format!(" Lo que más gasta: {} ({}).", top.name, human(top.private));
+    }
+    let quick: u64 = s.quick_wins().map(|a| a.private).sum();
+    if quick > 0 {
+        body += &format!(" Puedes liberar {} sin riesgo.", human(quick));
+    }
+    (format!("RAM al {:.0} %", s.memory.used_pct()), body)
+}
+
+fn tray_status(m: &memory::MemoryStatus, quick: u64) -> Status {
+    Status {
+        tip: format!("RAM Saver\n{:.0} % en uso · quedan {}", m.used_pct(), human(m.available)),
+        high: ALERTS.on() && m.used_pct() >= ALERT_LIMIT.get() as f32,
+        quick: if quick > 0 { human(quick) } else { String::new() },
+        alerts: ALERTS.on(),
+    }
 }
 
 // ── Hilo de muestreo ────────────────────────────────────────────────────
@@ -165,18 +265,27 @@ fn sampler(rx: mpsc::Receiver<()>) {
     let mut sent_icons: HashSet<String> = HashSet::new();
     let mut tick = 0u32;
     let mut forced = true;
+    let mut alarm = Alarm::default();
+    let mut quick = 0;
 
     loop {
+        let now = memory::read();
+        let warn = ALERTS.on() && alarm.check(now.used_pct(), ALERT_LIMIT.get() as f32, Instant::now());
         // Minimizada apenas trabaja: solo apunta el uso total y analiza cada 10 s.
-        let full = forced || !MINIMIZED.load(Ordering::Relaxed) || tick.is_multiple_of(5);
+        let full = forced || warn || !MINIMIZED.load(Ordering::Relaxed) || tick.is_multiple_of(5);
         if !forced || history.is_empty() {
             if history.len() == HISTORY {
                 history.pop_front();
             }
-            history.push_back(memory::read().used_pct() / 100.0);
+            history.push_back(now.used_pct() / 100.0);
         }
         if full {
             let snapshot = analyzer.snapshot();
+            quick = snapshot.quick_wins().map(|a| a.private).sum();
+            if warn {
+                let (title, body) = alert_text(&snapshot);
+                tray::notify(title, body);
+            }
             let startup = (forced || tick.is_multiple_of(5)).then(startup::list);
             let paths = snapshot.apps.iter().map(|a| &a.path).chain(startup.iter().flatten().map(|s| &s.exe));
             let mut icons = Vec::new();
@@ -190,6 +299,7 @@ fn sampler(rx: mpsc::Receiver<()>) {
                 return;
             }
         }
+        tray::update(tray_status(&now, quick));
         tick = tick.wrapping_add(1);
         forced = match rx.recv_timeout(TICK) {
             Ok(()) => true,
@@ -202,7 +312,8 @@ fn sampler(rx: mpsc::Receiver<()>) {
 fn apply(u: Update) {
     with(|s, l| {
         if let Some(ui) = s.ui.upgrade() {
-            MINIMIZED.store(ui.window().is_minimized(), Ordering::Relaxed);
+            let w = ui.window();
+            MINIMIZED.store(w.is_minimized() || !w.is_visible(), Ordering::Relaxed);
         }
         for (path, data) in u.icons {
             if let Some(px) = data {
@@ -907,6 +1018,35 @@ fn connect(l: &Logic) {
             let Some(info) = kb::OPTIONAL_SERVICES.iter().find(|o| name == o.name) else { return };
             let title = format!("¿Detener {}?", info.title);
             s.ask(l, Pending::StopService(name.into()), title, info.what.into(), "Detener", false);
+        });
+    });
+    l.on_toggle_alerts(|| on_tray(tray::Event::ToggleAlerts));
+    l.on_set_alert_limit(|limit| {
+        with(|s, l| {
+            ALERT_LIMIT.set(limit as u32);
+            show_settings(l);
+            let _ = s.refresh.send(());
+        });
+    });
+    l.on_toggle_close_to_tray(|| {
+        with(|_, l| {
+            CLOSE_TO_TRAY.set(!CLOSE_TO_TRAY.on() as u32);
+            show_settings(l);
+        });
+    });
+    l.on_toggle_autostart(|| {
+        with(|s, l| {
+            if let Err(message) = startup::set_autostart(!l.get_autostart()) {
+                s.toast(l, &Outcome { ok: false, message });
+            }
+            l.set_autostart(startup::autostart());
+            let _ = s.refresh.send(());
+        });
+    });
+    l.on_test_alert(|| {
+        with(|s, _| {
+            let (title, body) = alert_text(&s.snapshot);
+            tray::notify(title, body);
         });
     });
     l.on_relaunch_admin(|| {

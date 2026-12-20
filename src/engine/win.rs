@@ -1,6 +1,6 @@
 //! Utilidades comunes sobre la API de Windows.
 
-use std::{ffi::c_void, mem::size_of, ptr::null_mut};
+use std::{ffi::c_void, mem::size_of, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_NOT_ALL_ASSIGNED, GetLastError, HANDLE, LUID},
     Security::{
@@ -9,6 +9,7 @@ use windows_sys::Win32::{
         TokenElevation,
     },
     System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken},
+    UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow},
 };
 
 /// HANDLE que se cierra solo.
@@ -49,6 +50,15 @@ pub unsafe fn from_pwstr(p: *const u16) -> String {
             len += 1;
         }
         String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
+    }
+}
+
+pub fn bring_to_front(title: &str) {
+    unsafe {
+        let hwnd = FindWindowW(null(), wide(title).as_ptr());
+        if !hwnd.is_null() {
+            SetForegroundWindow(hwnd);
+        }
     }
 }
 

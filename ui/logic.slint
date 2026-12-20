@@ -78,6 +78,10 @@ export global Logic {
     in-out property <string> hover-key;
     in property <bool> ready;
     in property <bool> admin;
+    in property <bool> alerts;
+    in property <int> alert-limit;
+    in property <bool> close-to-tray;
+    in property <bool> autostart;
     in property <string> busy;
     in property <string> self-mem;
 
@@ -125,5 +129,10 @@ export global Logic {
     callback toggle-startup(int);
     callback stop-service(string);
     callback relaunch-admin();
+    callback toggle-alerts();
+    callback set-alert-limit(int);
+    callback toggle-close-to-tray();
+    callback toggle-autostart();
+    callback test-alert();
     pure callback chart([float], length, length, bool) -> string;
 }
