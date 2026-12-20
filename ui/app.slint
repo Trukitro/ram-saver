@@ -479,11 +479,26 @@ component AppsPage inherits HorizontalLayout {
         padding-bottom: 0px;
         spacing: 16px;
         horizontal-stretch: 1;
-        PageHeader {
-            title: Logic.page == 1 ? "Tus programas" : "Windows";
-            subtitle: Logic.page == 1
-                ? "Programas que instalaste tú. Cada uno agrupa todos sus procesos."
-                : "Partes del sistema. La mayoría no debe cerrarse; las opcionales están arriba.";
+        HorizontalLayout {
+            spacing: 16px;
+            PageHeader {
+                horizontal-stretch: 1;
+                min-width: 120px;
+                preferred-width: 120px;
+                title: Logic.page == 1 ? "Tus programas" : "Windows";
+                subtitle: Logic.page == 1
+                    ? "Programas que instalaste tú. Cada uno agrupa todos sus procesos."
+                    : "Partes del sistema. La mayoría no debe cerrarse; las opcionales están arriba.";
+            }
+            VerticalLayout {
+                alignment: start;
+                LineEdit {
+                    width: Logic.detail.key == "" ? 190px : 120px;
+                    placeholder-text: "Buscar";
+                    text <=> Logic.search;
+                    edited => { Logic.view-changed(); }
+                }
+            }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -492,12 +507,6 @@ component AppsPage inherits HorizontalLayout {
             Chip { text: "Revisar"; count: Logic.count-review; active: Logic.filter == 2; clicked => { Logic.filter = 2; Logic.view-changed(); } }
             Chip { text: "Protegido"; count: Logic.count-protected; active: Logic.filter == 3; clicked => { Logic.filter = 3; Logic.view-changed(); } }
             Rectangle { horizontal-stretch: 1; }
-            LineEdit {
-                width: Logic.detail.key == "" ? 190px : 120px;
-                placeholder-text: "Buscar";
-                text <=> Logic.search;
-                edited => { Logic.view-changed(); }
-            }
         }
         ListView {
             vertical-stretch: 1;
