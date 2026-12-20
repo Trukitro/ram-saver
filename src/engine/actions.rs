@@ -311,12 +311,14 @@ pub enum Level {
     Full,
 }
 
+/// Los programas a los que el nivel Suave pide que suelten memoria.
+pub fn background(apps: &[App]) -> impl Iterator<Item = &App> {
+    apps.iter().filter(|a| !a.windows && a.safety != Safety::Protected && !a.foreground && !a.busy && a.audio.is_none())
+}
+
 pub fn optimize(level: Level, apps: &[App]) -> Outcome {
     let before = memory::read();
-    let background = apps
-        .iter()
-        .filter(|a| !a.windows && a.safety != Safety::Protected && !a.foreground && !a.busy && a.audio.is_none());
-    for app in background {
+    for app in background(apps) {
         trim(&app.targets());
     }
 

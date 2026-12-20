@@ -127,6 +127,7 @@ export component IconBtn inherits Rectangle {
 // Estado de seguridad: color + icono + palabra, nunca solo color.
 export component Badge inherits Rectangle {
     in property <int> safety;
+    in property <string> text: Theme.safety-label(safety);
     width: 92px;
     HorizontalLayout {
         spacing: 6px;
@@ -134,7 +135,7 @@ export component Badge inherits Rectangle {
             alignment: center;
             Icon { source: Theme.safety-icon(root.safety); colorize: Theme.safety-color(root.safety); width: 15px; height: 15px; }
         }
-        Label { text: Theme.safety-label(root.safety); color: Theme.muted; font-size: 12px; }
+        Label { text: root.text; color: Theme.muted; font-size: 12px; }
     }
 }
 
@@ -235,4 +236,63 @@ export component PageHeader inherits VerticalLayout {
     vertical-stretch: 0;
     Label { text: root.title; font-size: 22px; font-weight: 650; }
     Label { text: root.subtitle; color: Theme.muted; wrap: word-wrap; }
+}
+
+// ── Ayudas: explicación al pasar el ratón ───────────────────────────────
+
+// Una sola burbuja para toda la ventana; la dibuja TipLayer encima de todo.
+export global Help {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> h;
+}
+
+// Zona que muestra una explicación al pasar el ratón. Cubre a su padre.
+export component Hint inherits TouchArea {
+    in property <string> tip;
+    changed has-hover => {
+        if (self.has-hover && root.tip != "") {
+            Help.text = root.tip;
+            Help.x = self.absolute-position.x;
+            Help.y = self.absolute-position.y;
+            Help.h = self.height;
+        } else if (Help.text == root.tip) {
+            Help.text = "";
+        }
+    }
+}
+
+// Icono «i» con su explicación; también la lee el lector de pantalla.
+export component InfoDot inherits Rectangle {
+    in property <string> tip;
+    width: 16px;
+    height: 16px;
+    accessible-role: text;
+    accessible-label: tip;
+    Icon { source: @image-url("icons/info.svg"); width: 14px; height: 14px; colorize: hint.has-hover ? Theme.text : Theme.faint; }
+    hint := Hint { tip: root.tip; mouse-cursor: help; }
+}
+
+export component TipLayer inherits Rectangle {
+    property <length> w: min(320px, root.width - 16px);
+    if Help.text != "": Rectangle {
+        x: max(8px, min(Help.x - 8px, root.width - w - 8px));
+        // Debajo de lo señalado; si no cabe, encima.
+        y: Help.y + Help.h + 6px + self.height > root.height - 8px ? max(8px, Help.y - self.height - 6px) : Help.y + Help.h + 6px;
+        width: w;
+        height: body.preferred-height;
+        border-radius: 8px;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #0006;
+        body := VerticalLayout {
+            padding: 10px;
+            padding-left: 12px;
+            padding-right: 12px;
+            Text { text: Help.text; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+        }
+    }
 }

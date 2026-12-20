@@ -57,6 +57,8 @@ pub struct Section {
     pub title: &'static str,
     /// Nombre corto para el filtro.
     pub tab: &'static str,
+    /// Qué es esta parte de la RAM y si se puede liberar.
+    pub tip: &'static str,
     pub items: Vec<Item>,
 }
 
@@ -73,11 +75,39 @@ pub fn read(apps: &[App], shared_total: u64) -> Vec<Section> {
         Section {
             title: t("Archivos y librerías de tus programas", "Your programs' files and libraries"),
             tab: t("Programas", "Programs"),
+            tip: t(
+                "Los archivos de cada programa (su .exe y sus librerías .dll) cargados en RAM. Si varios procesos usan el mismo archivo, se carga una vez y lo comparten. Se libera al cerrar el programa.",
+                "Each program's files (its .exe and its .dll libraries) loaded into RAM. If several processes use the same file, it's loaded once and shared. It's freed when you close the program.",
+            ),
             items: programs,
         },
-        Section { title: t("Drivers y núcleo", "Drivers and kernel"), tab: "Drivers", items: drivers() },
-        Section { title: t("Gráficos", "Graphics"), tab: t("Gráficos", "Graphics"), items: graphics(apps) },
-        Section { title: t("Windows por dentro", "Inside Windows"), tab: "Windows", items: internals(libraries) },
+        Section {
+            title: t("Drivers y núcleo", "Drivers and kernel"),
+            tab: "Drivers",
+            tip: t(
+                "Los drivers controlan el hardware (tarjeta gráfica, red, sonido, discos) y el núcleo es el corazón de Windows. Solo se libera desinstalando o actualizando el driver.",
+                "Drivers control the hardware (graphics card, network, sound, disks) and the kernel is the heart of Windows. It's only freed by uninstalling or updating the driver.",
+            ),
+            items: drivers(),
+        },
+        Section {
+            title: t("Gráficos", "Graphics"),
+            tab: t("Gráficos", "Graphics"),
+            tip: t(
+                "Memoria que la tarjeta gráfica toma de la RAM para dibujar ventanas, vídeos y juegos. Baja al cerrar los programas con más gráficos.",
+                "Memory the graphics card takes from RAM to draw windows, videos and games. It drops when you close the most graphics-heavy programs.",
+            ),
+            items: graphics(apps),
+        },
+        Section {
+            title: t("Windows por dentro", "Inside Windows"),
+            tab: "Windows",
+            tip: t(
+                "Archivos y estructuras del propio Windows que usan todos los procesos a la vez. Windows los gestiona solo.",
+                "Windows' own files and structures used by all processes at once. Windows manages them by itself.",
+            ),
+            items: internals(libraries),
+        },
     ];
     let known: u64 = sections.iter().map(Section::total).sum();
     let rest = item(
@@ -91,6 +121,10 @@ pub fn read(apps: &[App], shared_total: u64) -> Vec<Section> {
     sections.push(Section {
         title: t("Sin detalle", "No detail"),
         tab: t("Sin detalle", "No detail"),
+        tip: t(
+            "Windows no dice a quién pertenece esta parte. Suele ser memoria interna del núcleo: tablas de memoria, pilas de hilos y seguridad por virtualización. Es normal que sea uno o dos GB.",
+            "Windows doesn't say who this part belongs to. It's usually internal kernel memory: memory tables, thread stacks and virtualization-based security. One or two GB is normal.",
+        ),
         items: vec![rest],
     });
     sections.iter_mut().for_each(|s| s.items.retain(|i| i.bytes >= MB));
@@ -177,13 +211,15 @@ fn shared_files(apps: &[App]) -> (Vec<Item>, u64) {
         top.truncate(2);
         let what = match top.is_empty() {
             true => t("Memoria que comparten sus procesos.", "Memory shared by its processes.").into(),
-            false => tr!("Sobre todo {}." => "Mostly {}.", top.join(t(" y ", " and "))),
+            false => {
+                tr!("Sus archivos cargados en memoria, sobre todo {}." => "Its files loaded in memory, mostly {}.", top.join(t(" y ", " and ")))
+            }
         };
         items.push(Item { app_key: app.key.clone(), ..item(&app.name, what, bytes) });
     }
     items.push(item(
         t("Usado por varios programas", "Used by several programs"),
-        tr!("Sobre todo {}." => "Mostly {}.", common_top.1),
+        tr!("Archivos que usan varios programas a la vez, sobre todo {}." => "Files that several programs use at once, mostly {}.", common_top.1),
         common,
     ));
     (

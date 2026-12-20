@@ -2,6 +2,24 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.16.0] - 2026-12-20
+
+### Añadido
+- Ayudas (ⓘ) en cada cifra y término: caché, libre, núcleo y compartida, memoria reservada, CPU, último uso, modo eficiente, reglas y estados de seguridad. Aparecen al pasar el ratón.
+- Cada proceso de un programa explica qué hace y qué pasa si lo cierras (pestaña, gráficos, red, audio, extensión, proceso principal…). La confirmación para cerrarlo dice la consecuencia concreta.
+- En el desglose de los navegadores, cada grupo explica qué es, cómo ver lo que gasta cada pestaña y cómo saber el nombre de cada extensión.
+- Junto al estado de cada programa, el motivo en pocas palabras («Ventana abierta», «Es un servicio», «Desconocido», «Micrófono»…); al pasar el ratón, el motivo completo.
+- Optimizar muestra qué haría ahora cada nivel: a cuántos programas se lo pediría y cuánta caché vaciaría.
+
+### Cambiado
+- Los programas que no conocemos dicen quién los hizo, si son un servicio y en qué carpeta están, en vez de solo «Programa de …».
+- Núcleo y compartida explica cada sección y describe los archivos sin jerga.
+- La tendencia junto a la memoria (+29 MB, −51 MB) explica que es el cambio de los últimos 10 minutos.
+- El gráfico vacío de un programa explica cuándo tendrá datos.
+
+### Corregido
+- En el panel de un programa ya no se repite dos veces lo del micrófono o el sonido.
+
 ## [0.15.1] - 2026-12-20
 
 ### Corregido

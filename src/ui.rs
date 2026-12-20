@@ -629,6 +629,7 @@ impl State {
                 tr!("Solo quedan {available}. Cierra algo para que el PC no vaya lento." => "Only {available} left. Close something so the PC doesn't slow down."),
             ),
         };
+        l.set_optimize_now(ModelRc::new(VecModel::from(optimize_preview(s))));
         let quick: Vec<&App> = s.quick_wins().collect();
         let r = |b| ratio(b, m.total);
         let free = m.available.saturating_sub(m.cached);
@@ -740,8 +741,11 @@ impl State {
                 mem: human(a.private).into(),
                 ratio: ratio(a.private, max),
                 trend: trend(a.trend).into(),
+                trend_tip: trend_tip(a.trend).into(),
                 growing: a.leak.is_some(),
                 safety: safety_code(a.safety),
+                tag: a.tag.into(),
+                why: a.reason.into(),
                 icon: self.icon(&a.path),
             }));
         }
@@ -759,7 +763,8 @@ impl State {
             key: a.key.as_str().into(),
             name: a.name.as_str().into(),
             company: if a.company.is_empty() { a.exe.as_str() } else { a.company.as_str() }.into(),
-            what: a.what.as_str().into(),
+            // El motivo ya cuenta lo del audio: no se repite debajo.
+            what: a.audio.and_then(|au| a.what.strip_prefix(au.status())).unwrap_or(&a.what).trim().into(),
             reason: a.reason.into(),
             safety: safety_code(a.safety),
             mem: human(a.private).into(),
@@ -779,6 +784,7 @@ impl State {
         let members = a.members.iter().map(|m| MemberRow {
             pid: m.target.pid as i32,
             label: m.label.as_str().into(),
+            what: m.what.as_str().into(),
             mem: human(m.target.private).into(),
         });
         sync(&self.models.members, members.collect());
@@ -1203,7 +1209,12 @@ impl State {
         let mut rows = Vec::new();
         for s in self.kernel.iter().enumerate().filter(|(i, _)| filter == 0 || filter == i + 1).map(|(_, s)| s) {
             let max = s.items.iter().map(|i| i.bytes).max().unwrap_or(1);
-            rows.push(KernelRow { header: s.title.into(), mem: human(s.total()).into(), ..Default::default() });
+            rows.push(KernelRow {
+                header: s.title.into(),
+                mem: human(s.total()).into(),
+                tip: s.tip.into(),
+                ..Default::default()
+            });
             rows.extend(s.items.iter().map(|i| KernelRow {
                 header: SharedString::new(),
                 key: i.app_key.as_str().into(),
@@ -1212,6 +1223,7 @@ impl State {
                 mem: human(i.bytes).into(),
                 ratio: ratio(i.bytes, max),
                 icon: self.snapshot.app(&i.app_key).map(|a| self.icon(&a.path)).unwrap_or_default(),
+                tip: SharedString::new(),
             }));
         }
         sync(&self.models.kernel, rows);
@@ -1256,12 +1268,13 @@ impl State {
             self.tabs.iter().map(|t| t.id.clone()).chain(extensions.iter().map(|m| extension_id(m.target))).collect();
         self.checked.retain(|c| ids.contains(c));
 
-        let row = |kind, id: String, label: &str, mem: String| PartRow {
+        let row = |kind, id: String, label: &str, mem: String, tip: &str| PartRow {
             kind,
             checked: self.checked.contains(&id),
             id: id.into(),
             label: label.into(),
             mem: mem.into(),
+            tip: tip.into(),
         };
         let sum = |role: &str| app.members.iter().filter(|m| m.role == role).map(|m| m.target.private).sum::<u64>();
         let in_tabs: u64 = self.tabs.iter().filter_map(|t| t.memory).sum();
@@ -1272,24 +1285,41 @@ impl State {
             0 => t("No se ve ninguna pestaña", "No tabs visible").into(),
             n => tr!("Pestañas ({n})" => "Tabs ({n})"),
         };
-        rows.push(row(0, String::new(), &title, if in_tabs > 0 { human(in_tabs) } else { String::new() }));
+        let tabs_tip = if self.tabs.iter().any(|t| t.memory.is_none()) {
+            t(
+                "Cada pestaña abierta; al cerrarla, el resto del navegador sigue igual. Para ver cuánto gasta cada una, activa en el navegador Configuración > Rendimiento > mostrar el uso de memoria de las pestañas.",
+                "Each open tab; closing one leaves the rest of the browser as it is. To see how much each one uses, turn on Settings > Performance > show tab memory usage in the browser.",
+            )
+        } else {
+            t(
+                "Cada pestaña abierta y lo que dice el navegador que gasta. Al cerrarla, el resto del navegador sigue igual.",
+                "Each open tab and what the browser says it uses. Closing one leaves the rest of the browser as it is.",
+            )
+        };
+        rows.push(row(0, String::new(), &title, if in_tabs > 0 { human(in_tabs) } else { String::new() }, tabs_tip));
         for tab in &self.tabs {
             rows.push(row(
                 1,
                 tab.id.clone(),
                 &tab.title,
                 tab.memory.map_or(t("sin medir", "not measured").into(), human),
+                "",
             ));
         }
         if !extensions.is_empty() {
             let title = tr!("Extensiones ({})" => "Extensions ({})", extensions.len());
-            rows.push(row(0, String::new(), &title, human(sum(EXTENSION))));
+            let tip = t(
+                "El navegador no dice qué extensión es cada proceso. Para ver sus nombres, pulsa Mayús+Esc en el navegador (su administrador de tareas). Si cierras una, deja de funcionar hasta que reinicies el navegador.",
+                "The browser doesn't say which extension each process is. To see their names, press Shift+Esc in the browser (its task manager). If you end one, it stops working until you restart the browser.",
+            );
+            rows.push(row(0, String::new(), &title, human(sum(EXTENSION)), tip));
             for (i, m) in extensions.iter().enumerate() {
                 rows.push(row(
                     2,
                     extension_id(m.target),
                     &tr!("Extensión {}" => "Extension {}", i + 1),
                     human(m.target.private),
+                    "",
                 ));
             }
         }
@@ -1301,10 +1331,32 @@ impl State {
             String::new(),
             t("Lo que necesita el navegador", "What the browser needs"),
             human(web + engine),
+            t(
+                "Lo que el navegador usa mientras esté abierto, aparte de tus pestañas. Solo se libera cerrándolo entero.",
+                "What the browser uses while it's open, apart from your tabs. It's only freed by closing it completely.",
+            ),
         ));
-        rows.push(row(3, String::new(), t("Motor, gráficos y red", "Engine, graphics and network"), human(engine)));
+        rows.push(row(
+            3,
+            String::new(),
+            t("Motor, gráficos y red", "Engine, graphics and network"),
+            human(engine),
+            t(
+                "El proceso principal, el que dibuja en pantalla con la tarjeta gráfica y el que gestiona la red y las descargas.",
+                "The main process, the one that draws on screen with the graphics card and the one that handles network and downloads.",
+            ),
+        ));
         if web > 0 {
-            rows.push(row(3, String::new(), t("Páginas sin medir y otros", "Unmeasured pages and others"), human(web)));
+            rows.push(row(
+                3,
+                String::new(),
+                t("Páginas sin medir y otros", "Unmeasured pages and others"),
+                human(web),
+                t(
+                    "Pestañas cuyo gasto no informa el navegador, páginas en segundo plano y procesos de apoyo.",
+                    "Tabs whose usage the browser doesn't report, background pages and helper processes.",
+                ),
+            ));
         }
 
         l.set_parts_selected(self.checked.len() as i32);
@@ -1518,6 +1570,46 @@ fn trend(bytes: i64) -> String {
     }
 }
 
+/// Qué haría ahora cada nivel de Optimizar, para decidir antes de pulsar.
+fn optimize_preview(s: &Snapshot) -> Vec<SharedString> {
+    let m = &s.memory;
+    let count = actions::background(&s.apps).count();
+    let gentle = match count {
+        0 => t(
+            "Ahora mismo no hay programas en segundo plano a los que pedírselo.",
+            "Right now there are no background programs to ask.",
+        )
+        .into(),
+        n => {
+            tr!("Ahora: se lo pediría a {n} programas en segundo plano. No se cierra ninguno." => "Now: it would ask {n} background programs. None of them closes.")
+        }
+    };
+    let deep = match m.low_priority {
+        Some(low) => {
+            tr!("Ahora: descartaría unos {} de caché poco útil." => "Now: it would discard about {} of little-used cache.", human(low))
+        }
+        None => {
+            tr!("Ahora hay {} de caché; descartaría la parte menos útil." => "There's {} of cache now; it would discard the least useful part.", human(m.cached))
+        }
+    };
+    let full = match m.modified {
+        0 => tr!("Ahora: vaciaría {} de caché." => "Now: it would empty {} of cache.", human(m.cached)),
+        w => {
+            tr!("Ahora: guardaría {} en disco y vaciaría {} de caché." => "Now: it would save {} to disk and empty {} of cache.", human(w), human(m.cached))
+        }
+    };
+    vec![gentle.into(), deep.into(), full.into()]
+}
+
+fn trend_tip(bytes: i64) -> String {
+    let size = human(bytes.unsigned_abs());
+    if bytes > 0 {
+        tr!("Ha subido {size} en los últimos 10 minutos." => "It went up {size} in the last 10 minutes.")
+    } else {
+        tr!("Ha bajado {size} en los últimos 10 minutos." => "It went down {size} in the last 10 minutes.")
+    }
+}
+
 // ── De la pantalla al motor ─────────────────────────────────────────────
 
 fn connect(l: &Logic) {
@@ -1686,7 +1778,7 @@ fn connect(l: &Logic) {
             let Some(app) = s.snapshot.app(&s.selected) else { return };
             let Some(m) = app.members.iter().find(|m| m.target.pid == pid) else { return };
             let title = tr!("¿Finalizar «{}»?" => "End “{}”?", m.label);
-            let body = tr!("Es solo una parte de {}. El resto seguirá abierto, aunque podría fallar." => "It's only one part of {}. The rest will stay open, though it might fail.", app.name);
+            let body = tr!("Es solo una parte de {}. {}" => "It's only one part of {}. {}", app.name, m.what);
             let pending = Pending::EndProcess { key: app.key.clone(), pid };
             s.ask(l, pending, title, body, t("Finalizar", "End"), true);
         });

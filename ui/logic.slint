@@ -10,12 +10,17 @@ export struct AppRow {
     ratio: float,
     trend: string,
     growing: bool,
+    // Qué significa la cifra de tendencia.
+    trend-tip: string,
     safety: int,
+    // Motivo corto junto al estado y la explicación completa.
+    tag: string,
+    why: string,
     icon: image,
 }
 
 // Fila de «Núcleo y compartida». Con `header`, es un título de sección; con `key`, lleva a un programa.
-export struct KernelRow { header: string, key: string, name: string, sub: string, mem: string, ratio: float, icon: image }
+export struct KernelRow { header: string, key: string, name: string, sub: string, mem: string, ratio: float, icon: image, tip: string }
 
 export struct KernelTab { name: string, mem: string }
 
@@ -44,10 +49,10 @@ export struct IssueRow {
     icon: image,
 }
 
-export struct MemberRow { pid: int, label: string, mem: string }
+export struct MemberRow { pid: int, label: string, what: string, mem: string }
 
 // Desglose de un navegador. `kind`: 0 título, 1 pestaña, 2 extensión, 3 solo informativo.
-export struct PartRow { kind: int, id: string, label: string, mem: string, checked: bool }
+export struct PartRow { kind: int, id: string, label: string, mem: string, checked: bool, tip: string }
 
 export struct Detail {
     key: string,
@@ -94,6 +99,8 @@ export global Logic {
     in-out property <string> hover-key;
     in property <bool> ready;
     in property <bool> admin;
+    // Qué haría ahora cada nivel de Optimizar.
+    in property <[string]> optimize-now;
     in property <bool> alerts;
     in property <int> alert-limit;
     in property <bool> close-to-tray;

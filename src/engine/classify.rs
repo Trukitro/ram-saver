@@ -33,6 +33,8 @@ pub struct Verdict {
     pub safety: Safety,
     pub windows: bool,
     pub reason: &'static str,
+    /// Motivo en dos o tres palabras, para la lista.
+    pub tag: &'static str,
     /// Usa el nombre de un proceso de Windows pero está en otra carpeta.
     pub impostor: bool,
 }
@@ -51,16 +53,17 @@ pub fn classify(f: &Facts) -> Verdict {
     let made_by = |vendors: &[&str]| vendors.iter().any(|v| company.starts_with(v));
     let known = kb::find(&exe);
     let sys_dir = in_windows_dir(f.path);
-    let v = |safety, windows, reason| Verdict { safety, windows, reason, impostor: false };
+    let v = |safety, windows, tag, reason| Verdict { safety, windows, reason, tag, impostor: false };
 
     if f.is_self {
-        return v(Protected, false, t("Es esta misma aplicación.", "It's this very app."));
+        return v(Protected, false, t("Esta app", "This app"), t("Es esta misma aplicación.", "It's this very app."));
     }
     if !f.path.is_empty() && !sys_dir && kb::CORE_NAMES.contains(&exe.as_str()) {
         return Verdict {
             safety: Caution,
             windows: false,
             impostor: true,
+            tag: t("Sospechoso", "Suspicious"),
             reason: t(
                 "Usa el nombre de un proceso de Windows, pero está fuera de la carpeta de Windows. Analízalo con tu antivirus.",
                 "It uses the name of a Windows process but is outside the Windows folder. Scan it with your antivirus.",
@@ -71,6 +74,7 @@ pub fn classify(f: &Facts) -> Verdict {
         return v(
             Protected,
             true,
+            t("Crítico", "Critical"),
             t(
                 "Windows lo marca como crítico: cerrarlo provoca una pantalla azul.",
                 "Windows marks it as critical: closing it causes a blue screen.",
@@ -81,6 +85,7 @@ pub fn classify(f: &Facts) -> Verdict {
         return v(
             Protected,
             false,
+            t("Antivirus", "Antivirus"),
             t(
                 "Es tu programa de seguridad. Cerrarlo te deja sin protección.",
                 "It's your security software. Closing it leaves you unprotected.",
@@ -102,12 +107,18 @@ pub fn classify(f: &Facts) -> Verdict {
             Protected if windows => t("Windows lo necesita para funcionar bien.", "Windows needs it to work properly."),
             Protected => t("El equipo lo necesita para funcionar bien.", "The computer needs it to work properly."),
         };
-        return v(k.safety, windows, reason);
+        let tag = match k.safety {
+            Safe => "",
+            Caution => t("Puede tener trabajo", "May have work"),
+            Protected => t("Necesario", "Needed"),
+        };
+        return v(k.safety, windows, tag, reason);
     }
     if f.path.is_empty() {
         return v(
             Protected,
             true,
+            t("Sistema", "System"),
             t(
                 "No tiene ejecutable propio: es un componente interno del sistema.",
                 "It has no executable of its own: it's an internal system component.",
@@ -118,6 +129,7 @@ pub fn classify(f: &Facts) -> Verdict {
         return v(
             Protected,
             true,
+            "Windows",
             t(
                 "Componente de Windows. Es mejor dejar que el sistema lo gestione.",
                 "Windows component. It's best to let the system manage it.",
@@ -128,6 +140,7 @@ pub fn classify(f: &Facts) -> Verdict {
         return v(
             Protected,
             false,
+            "Driver",
             t(
                 "Forma parte de un driver. Cerrarlo puede afectar a la pantalla, el sonido o la red.",
                 "It's part of a driver. Closing it may affect the display, sound or network.",
@@ -138,6 +151,7 @@ pub fn classify(f: &Facts) -> Verdict {
         return v(
             Caution,
             false,
+            t("Es un servicio", "It's a service"),
             t(
                 "Es un servicio instalado por un programa. Ese programa puede dejar de funcionar.",
                 "It's a service installed by a program. That program may stop working.",
@@ -148,6 +162,7 @@ pub fn classify(f: &Facts) -> Verdict {
         return v(
             Caution,
             false,
+            t("Ventana abierta", "Window open"),
             t(
                 "Tiene una ventana abierta. Guarda tu trabajo antes de cerrarlo.",
                 "It has an open window. Save your work before closing it.",
@@ -158,6 +173,7 @@ pub fn classify(f: &Facts) -> Verdict {
         return v(
             Safe,
             false,
+            t("Actualizador", "Updater"),
             t(
                 "Es un actualizador en segundo plano. Se volverá a ejecutar cuando haga falta.",
                 "It's a background updater. It will run again when needed.",
@@ -167,6 +183,7 @@ pub fn classify(f: &Facts) -> Verdict {
     v(
         Caution,
         false,
+        t("Desconocido", "Unknown"),
         t(
             "No lo tenemos catalogado. Ciérralo solo si sabes para qué sirve.",
             "We don't have it cataloged. Close it only if you know what it's for.",
@@ -220,6 +237,20 @@ mod tests {
             let v =
                 classify(&Facts { has_window, has_service, ..facts("raro.exe", r"C:\Program Files\Raro\raro.exe") });
             assert_eq!(v.safety, Safety::Caution);
+        }
+    }
+
+    #[test]
+    fn every_caution_says_why_in_short() {
+        let cases = [
+            Facts { has_window: true, ..facts("raro.exe", r"C:\Apps\raro.exe") },
+            Facts { has_service: true, ..facts("raro.exe", r"C:\Apps\raro.exe") },
+            facts("raro.exe", r"C:\Apps\raro.exe"),
+            facts("svchost.exe", r"C:\Temp\svchost.exe"),
+        ];
+        for f in cases {
+            let v = classify(&f);
+            assert!(v.safety == Safety::Caution && !v.tag.is_empty() && v.tag.chars().count() <= 20, "{}", v.tag);
         }
     }
 

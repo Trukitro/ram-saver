@@ -27,6 +27,9 @@ pub struct MemoryStatus {
     pub nonpaged: u64,
     /// Datos que faltan por escribir en disco (0 si Windows no lo dice).
     pub modified: u64,
+    /// Caché que Windows considera menos útil (la que vacía el nivel Profunda).
+    /// Solo se sabe con permisos de administrador.
+    pub low_priority: Option<u64>,
 }
 
 impl MemoryStatus {
@@ -90,6 +93,7 @@ pub fn read() -> MemoryStatus {
             commit_limit: pi.CommitLimit as u64 * page,
             modified: if status >= 0 { (list.modified + list.modified_no_write) as u64 * page } else { 0 },
             nonpaged: pi.KernelNonpaged as u64 * page,
+            low_priority: (status >= 0).then(|| list.standby_by_priority[0] as u64 * page),
         }
     }
 }

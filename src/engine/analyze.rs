@@ -5,7 +5,7 @@ use super::{
     classify::{Facts, Safety, classify, in_windows_dir},
     kb,
     memory::{self, MemoryStatus, ratio},
-    process::{Process, ProcessReader},
+    process::{self, Process, ProcessReader},
     services::{self, Service},
     tabs::is_browser,
 };
@@ -45,6 +45,8 @@ pub struct Target {
 pub struct Member {
     pub target: Target,
     pub label: String,
+    /// Qué hace este proceso y qué pasa si se cierra solo él.
+    pub what: String,
     pub role: &'static str,
 }
 
@@ -57,6 +59,8 @@ pub struct App {
     pub company: String,
     pub what: String,
     pub reason: &'static str,
+    /// El motivo en dos o tres palabras.
+    pub tag: &'static str,
     pub safety: Safety,
     pub windows: bool,
     pub impostor: bool,
@@ -274,6 +278,8 @@ impl Analyzer {
             members.sort_by_key(|p| Reverse(p.private));
             // El proceso representativo es el dueño, no un auxiliar más pesado.
             let main = members.iter().find(|p| group_key(p) == key).copied().unwrap_or(members[0]);
+            // En navegadores y apps Electron el principal es el que no declara papel.
+            let lead = members.iter().find(|p| p.role.is_empty() && group_key(p) == key).map_or(main.pid, |p| p.pid);
             let meta = self.reader.meta(&main.path);
             let mut verdict = classify(&Facts {
                 exe: &main.name,
@@ -301,10 +307,20 @@ impl Analyzer {
                 )
                 .into(),
                 Some(k) => lookup(k.what).to_owned(),
-                None if meta.company.is_empty() => {
-                    t("Programa sin editor identificado.", "Program with no identified publisher.").into()
+                None => {
+                    let company = meta.company.trim_end_matches('.');
+                    let service = members.iter().any(|p| hosted.contains_key(&p.pid));
+                    let place = home_folder(&main.path)
+                        .map(|f| tr!(" Está en la carpeta «{}»." => " It's in the “{}” folder.", f))
+                        .unwrap_or_default();
+                    match (company.is_empty(), service) {
+                        (true, _) => tr!("No dice quién lo hizo.{place}" => "It doesn't say who made it.{place}"),
+                        (false, true) => {
+                            tr!("Servicio en segundo plano de {company}.{place}" => "Background service by {company}.{place}")
+                        }
+                        (false, false) => tr!("Programa de {company}.{place}" => "Program by {company}.{place}"),
+                    }
                 }
-                None => tr!("Programa de {}." => "Program by {}.", meta.company.trim_end_matches('.')),
             };
             if let Some(audio) = audio
                 && verdict.safety != Safety::Protected
@@ -312,6 +328,7 @@ impl Analyzer {
                 // Lo que normalmente es seguro deja de serlo mientras suena o estás hablando.
                 verdict.safety = Safety::Caution;
                 verdict.reason = audio.reason();
+                verdict.tag = audio.tag();
                 what = format!("{} {what}", audio.status());
             }
             let foreground = members.iter().any(|p| p.foreground);
@@ -329,6 +346,7 @@ impl Analyzer {
                 path: main.path.clone(),
                 company: meta.company,
                 reason: verdict.reason,
+                tag: verdict.tag,
                 safety: verdict.safety,
                 windows: verdict.windows,
                 impostor: verdict.impostor,
@@ -347,6 +365,7 @@ impl Analyzer {
                     .map(|p| Member {
                         target: Target { pid: p.pid, created: p.created, private: p.private },
                         label: member_label(p, &hosted),
+                        what: member_what(p, &hosted, lead),
                         role: p.role,
                     })
                     .collect(),
@@ -442,6 +461,46 @@ fn member_label(p: &Process, hosted: &HashMap<u32, Vec<&Service>>) -> String {
         None if !p.title.is_empty() => p.title.clone(),
         None if !p.role.is_empty() => lookup(p.role).into(),
         None => p.name.clone(),
+    }
+}
+
+/// La carpeta que identifica a un programa: la que cuelga de «Archivos de programa»
+/// o de AppData, no la última (suele llamarse «bin» o ser una versión).
+fn home_folder(path: &str) -> Option<String> {
+    let parts: Vec<&str> = path.split('\\').collect();
+    let lower: Vec<String> = parts.iter().map(|p| p.to_lowercase()).collect();
+    let roots = ["program files", "program files (x86)", "programs", "local", "roaming", "programdata"];
+    let at = lower.iter().rposition(|p| roots.contains(&p.as_str()));
+    let folder = match at {
+        Some(i) if i + 2 < parts.len() => parts[i + 1],
+        _ if parts.len() >= 2 => parts[parts.len() - 2],
+        _ => return None,
+    };
+    (!folder.is_empty() && !folder.ends_with(':')).then(|| folder.to_owned())
+}
+
+fn member_what(p: &Process, hosted: &HashMap<u32, Vec<&Service>>, main: u32) -> String {
+    let what = match () {
+        _ if hosted.contains_key(&p.pid) => t(
+            "Servicio que instaló este programa. Si lo cierras, el programa puede dejar de funcionar hasta reiniciar el PC.",
+            "A service this program installed. If you end it, the program may stop working until you restart the PC.",
+        ),
+        _ if !p.role.is_empty() => process::role_help(p.role),
+        _ if p.pid == main => t(
+            "Proceso principal. Si lo cierras, se cierra el programa entero.",
+            "Main process. If you end it, the whole program closes.",
+        ),
+        _ if !p.windows.is_empty() => t(
+            "Tiene una ventana abierta. Si lo cierras, se pierde lo que no esté guardado en ella.",
+            "It has an open window. If you end it, anything unsaved in it is lost.",
+        ),
+        _ => "",
+    };
+    match what {
+        "" => {
+            tr!("Proceso de apoyo ({}). No sabemos qué hace; si lo cierras, el programa podría fallar." => "Helper process ({}). We don't know what it does; if you end it, the program might fail.", p.name)
+        }
+        w => w.into(),
     }
 }
 
@@ -603,6 +662,20 @@ mod tests {
         let ps = [fake(1, 0, "otro.exe", 50), fake(2, 1, "msedgewebview2.exe", 11)];
         let map = ps.iter().map(|p| (p.pid, p)).collect();
         assert_eq!(owner(&ps[1], &map).pid, 2);
+    }
+
+    #[test]
+    fn home_folder_names_the_program_not_its_subfolder() {
+        let cases = [
+            (r"C:\Program Files\Microsoft SQL Server\MSSQL16\Binn\sqlservr.exe", "Microsoft SQL Server"),
+            (r"C:\Users\x\AppData\Local\Discord\app-1.0\Discord.exe", "Discord"),
+            (r"C:\Users\x\AppData\Local\Programs\Thing\thing.exe", "Thing"),
+            (r"D:\Tools\raro.exe", "Tools"),
+        ];
+        for (path, want) in cases {
+            assert_eq!(home_folder(path).as_deref(), Some(want), "{path}");
+        }
+        assert_eq!(home_folder(r"C:\raro.exe"), None);
     }
 
     #[test]

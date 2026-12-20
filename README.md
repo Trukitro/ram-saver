@@ -21,6 +21,7 @@ Muestra qué consume la RAM de tu PC con Windows, qué puedes cerrar sin riesgo 
 - **Optimizar:** libera memoria sin cerrar programas, en tres niveles, y detiene servicios opcionales hasta el próximo reinicio.
 - **Avisos:** programas bloqueados, programas que se reabren solos, posibles fugas de memoria (rápidas y lentas) y procesos que imitan a los de Windows.
 - **Tema e idioma:** claro u oscuro, español o inglés.
+- **Todo explicado:** cada cifra y cada término tiene su ayuda (ⓘ); cada proceso de un programa dice qué hace y qué pasa si lo cierras; cada programa dice por qué está en *Revisar*; y Optimizar muestra qué haría cada nivel antes de pulsarlo.
 
 Está hecha en Rust con [Slint](https://slint.dev) y dibuja sin GPU ni navegador: la propia app ocupa unos 15 MB de RAM privada.
 

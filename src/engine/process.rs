@@ -4,6 +4,7 @@
 //! con su memoria privada real, sin abrir cada uno ni necesitar administrador.
 
 use super::win::{Handle, from_wide, wide};
+use crate::lang::t;
 use std::{
     collections::{HashMap, HashSet},
     ffi::c_void,
@@ -281,6 +282,49 @@ fn command_line(pid: u32) -> String {
     }
 }
 
+/// Qué hace un proceso con ese papel y qué pasa si se cierra solo él.
+pub fn role_help(role: &str) -> &'static str {
+    match role {
+        "Extensión" => t(
+            "Una extensión instalada en el navegador. Si lo cierras, esa extensión deja de funcionar hasta que reinicies el navegador.",
+            "An extension installed in the browser. If you end it, that extension stops working until you restart the browser.",
+        ),
+        "Pestaña o contenido web" => t(
+            "Muestra una página o parte de la ventana. Si lo cierras, esa parte se queda en blanco o con un error hasta que la recargues.",
+            "Shows a page or part of the window. If you end it, that part goes blank or shows an error until you reload it.",
+        ),
+        "Gráficos (GPU)" => t(
+            "Dibuja la ventana con la tarjeta gráfica. Si lo cierras, la ventana parpadea y el proceso se vuelve a abrir solo.",
+            "Draws the window using the graphics card. If you end it, the window flickers and the process reopens on its own.",
+        ),
+        "Conexión de red" => t(
+            "Gestiona las conexiones y descargas. Si lo cierras, se cortan las descargas y las páginas que estaban cargando; vuelve a abrirse solo.",
+            "Handles connections and downloads. If you end it, downloads and loading pages are cut off; it reopens on its own.",
+        ),
+        "Audio" => t(
+            "Reproduce y graba el sonido. Si lo cierras, el sonido o la llamada se cortan un momento y vuelve a abrirse solo.",
+            "Plays and records sound. If you end it, sound or calls cut out for a moment and it reopens on its own.",
+        ),
+        "Almacenamiento" => t(
+            "Guarda datos de las páginas, como sesiones y archivos sin conexión. Si lo cierras, puede que tengas que volver a iniciar sesión.",
+            "Stores page data such as sessions and offline files. If you end it, you may have to sign in again.",
+        ),
+        "Cámara" => t(
+            "Usa la cámara para una videollamada o una página. Si lo cierras, la cámara se apaga.",
+            "Uses the camera for a video call or a page. If you end it, the camera turns off.",
+        ),
+        "Servicio auxiliar" => t(
+            "Hace una tarea de apoyo, como abrir archivos o comprobar datos. Suele volver a abrirse solo cuando hace falta.",
+            "Does a support task, such as opening files or checking data. It usually reopens on its own when needed.",
+        ),
+        "Informe de errores" => t(
+            "Solo actúa si el programa falla, para enviar un informe. Cerrarlo no afecta a nada.",
+            "Only acts if the program crashes, to send a report. Ending it doesn't affect anything.",
+        ),
+        _ => "",
+    }
+}
+
 /// Los navegadores y apps Electron se dividen en procesos con un papel declarado.
 fn role_of(command: &str) -> &'static str {
     let Some((_, rest)) = command.split_once("--type=") else { return "" };
@@ -290,6 +334,8 @@ fn role_of(command: &str) -> &'static str {
         "gpu-process" => "Gráficos (GPU)",
         "utility" if command.contains("network.mojom") => "Conexión de red",
         "utility" if command.contains("audio.mojom") => "Audio",
+        "utility" if command.contains("storage.mojom") => "Almacenamiento",
+        "utility" if command.contains("video_capture.mojom") => "Cámara",
         "utility" => "Servicio auxiliar",
         "crashpad-handler" => "Informe de errores",
         _ => "",
@@ -427,5 +473,35 @@ mod tests {
         assert_eq!(role_of(r#""chrome.exe" --type=renderer --extension-process --lang=es"#), "Extensión");
         assert_eq!(role_of("chrome.exe --type=gpu-process"), "Gráficos (GPU)");
         assert_eq!(role_of("chrome.exe"), "");
+        assert_eq!(
+            role_of("chrome.exe --type=utility --utility-sub-type=storage.mojom.StorageService"),
+            "Almacenamiento"
+        );
+    }
+
+    #[test]
+    fn every_role_is_explained() {
+        let roles = [
+            "--extension-process",
+            "renderer",
+            "gpu-process",
+            "network.mojom",
+            "audio.mojom",
+            "storage.mojom",
+            "video_capture.mojom",
+            "utility",
+            "crashpad-handler",
+        ];
+        for r in roles {
+            let ty = if r.contains("mojom") {
+                "utility --utility-sub-type=".to_owned() + r
+            } else if r.starts_with("--") {
+                "renderer ".to_owned() + r
+            } else {
+                r.to_owned()
+            };
+            let role = role_of(&format!("x.exe --type={ty}"));
+            assert!(!role.is_empty() && !role_help(role).is_empty(), "{r}");
+        }
     }
 }

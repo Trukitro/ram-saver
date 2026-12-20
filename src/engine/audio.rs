@@ -34,6 +34,13 @@ impl Audio {
             Audio::Mic => t("Usando el micrófono.", "Using the microphone."),
         }
     }
+    pub fn tag(self) -> &'static str {
+        match self {
+            Audio::Open => t("Audio en uso", "Audio in use"),
+            Audio::Playing => t("Sonando", "Playing"),
+            Audio::Mic => t("Micrófono", "Microphone"),
+        }
+    }
     pub fn reason(self) -> &'static str {
         match self {
             Audio::Open => t(

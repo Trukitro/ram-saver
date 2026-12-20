@@ -491,3 +491,51 @@ msgstr "Dark"
 
 msgid "Idioma"
 msgstr "Language"
+
+msgid "Parte de la RAM que está ocupada ahora mismo. No cuenta la caché, porque Windows la cede al instante."
+msgstr "How much of the RAM is in use right now. Cache isn't counted, because Windows hands it over instantly."
+
+msgid "La RAM de los programas que instalaste tú. Es la parte que recuperas al cerrarlos. Haz clic para verlos uno a uno."
+msgstr "The RAM used by programs you installed. It's the part you get back by closing them. Click to see them one by one."
+
+msgid "Procesos del propio Windows: el escritorio, la barra de tareas, los servicios y el antivirus. Windows los gestiona solo; no conviene cerrarlos."
+msgstr "Windows' own processes: the desktop, the taskbar, services and the antivirus. Windows manages them by itself; it's best not to close them."
+
+msgid "RAM que no es de un solo programa: drivers, gráficos y archivos que comparten varios programas. Haz clic para ver de dónde sale."
+msgstr "RAM that doesn't belong to a single program: drivers, graphics and files shared by several programs. Click to see where it comes from."
+
+msgid "Archivos que Windows guarda en la RAM por si los vuelves a usar, para que todo abra más rápido. No es RAM perdida: se entrega al momento a quien la necesite."
+msgstr "Files Windows keeps in RAM in case you use them again, so everything opens faster. It's not wasted RAM: it's handed over instantly to whoever needs it."
+
+msgid "RAM sin ningún uso. Que haya poca es normal: Windows prefiere usarla como caché antes que dejarla vacía."
+msgstr "RAM with no use at all. Having little is normal: Windows prefers to use it as cache rather than leave it empty."
+
+msgid "Memoria que los programas han pedido, aunque no la usen toda. El límite es la RAM más el archivo de paginación (espacio del disco que Windows usa como RAM de reserva). Si se llega al límite, Windows avisa de poca memoria y puede cerrar programas."
+msgstr "Memory programs have asked for, even if they don't use all of it. The limit is RAM plus the page file (disk space Windows uses as backup RAM). If the limit is reached, Windows warns about low memory and may close programs."
+
+msgid "Aún no hay datos de este periodo. Se guarda un punto por minuto mientras RAM Saver está abierto, también minimizado."
+msgstr "No data for this period yet. One point per minute is saved while RAM Saver is open, minimized included."
+
+msgid "Memoria que usa solo este programa, sumando todos sus procesos. Es lo que recuperas al cerrarlo."
+msgstr "Memory used only by this program, adding up all its processes. It's what you get back by closing it."
+
+msgid "Cuánto procesador usa ahora mismo. Si pasa del 5 % sin que lo estés usando, está trabajando en segundo plano."
+msgstr "How much processor it's using right now. If it's over 5 % while you're not using it, it's working in the background."
+
+msgid "Cuándo tuvo su ventana delante por última vez. «Sin ventana» indica que trabaja en segundo plano; «—», que no lo has usado desde que abriste RAM Saver."
+msgstr "When its window was last in front. “No window” means it works in the background; “—” means you haven't used it since you opened RAM Saver."
+
+msgid "Windows le baja la prioridad: si falta RAM, este programa cede la suya antes que los demás y usa menos procesador. No se cierra ni pierde nada, aunque puede ir algo más lento. Se quita al cerrarlo."
+msgstr "Windows lowers its priority: if RAM runs short, this program gives up its own before the others and uses less processor. It doesn't close or lose anything, though it may run a bit slower. It's removed when you close it."
+
+msgid "Una regla hace que RAM Saver actúe solo con este programa: cerrarlo o frenarlo cuando pase de cierta RAM o lleve un rato sin usarse, o no tocarlo nunca."
+msgstr "A rule makes RAM Saver act on this program by itself: close or slow it down when it goes over some RAM or sits unused for a while, or never touch it."
+
+msgid "Puedes cerrar pestañas y extensiones sueltas sin cerrar el navegador. Pasa el ratón por cada grupo para saber qué es."
+msgstr "You can close individual tabs and extensions without closing the browser. Hover over each group to find out what it is."
+
+msgid "Un programa suele dividirse en varios procesos, cada uno con una tarea. Debajo de cada uno se explica qué hace; con la ✕ cierras solo ese."
+msgstr "A program is usually split into several processes, each with a task. Under each one it says what it does; the ✕ ends only that one."
+
+msgid "Seguro: cerrarlo no hace perder nada; se cierra sin preguntar. Revisar: puede tener trabajo abierto o no lo conocemos; siempre se pregunta antes. Protegido: Windows o tu antivirus lo necesitan y no se ofrece cerrarlo. Pasa el ratón por el estado de cada programa para ver el motivo."
+msgstr "Safe: closing it loses nothing; it closes without asking. Check first: it may have open work or we don't know it; we always ask first. Protected: Windows or your antivirus needs it, so closing it isn't offered. Hover over each program's status to see why."
