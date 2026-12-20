@@ -44,6 +44,7 @@ Todo se queda en tu PC: el historial, el registro y las reglas se guardan en `%L
 ```powershell
 cargo run --release            # abre la app
 cargo test                     # pruebas
+cargo test -- --ignored admin  # pruebas de administrador (consola elevada)
 .\build-release.ps1            # ejecutable e instalador en .\dist (necesita Inno Setup 6)
 .\target\release\ram-saver.exe --report | more   # el análisis en texto
 ```

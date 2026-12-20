@@ -414,6 +414,37 @@ mod tests {
         (child, app)
     }
 
+    /// Solo como administrador: `cargo test -- --ignored admin`.
+    #[test]
+    #[ignore]
+    fn admin_deep_and_full_clear_cache() {
+        assert!(crate::engine::win::is_elevated(), "hay que ejecutarla como administrador");
+        let apps = Analyzer::new().snapshot().apps;
+        for level in [Level::Deep, Level::Full] {
+            let before = memory::read();
+            let r = optimize(level, &apps);
+            let after = memory::read();
+            eprintln!(
+                "{level:?}: {} | caché {} -> {} | disponible {} -> {}",
+                r.message,
+                human(before.cached),
+                human(after.cached),
+                human(before.available),
+                human(after.available)
+            );
+            assert!(r.ok, "{}", r.message);
+        }
+    }
+
+    #[test]
+    fn deep_without_admin_says_why() {
+        if crate::engine::win::is_elevated() {
+            return;
+        }
+        let r = optimize(Level::Deep, &[]);
+        assert!(!r.ok && (r.message.contains("administrador") || r.message.contains("administrator")), "{}", r.message);
+    }
+
     #[test]
     fn protected_is_refused_and_caution_is_closed() {
         let (mut child, mut app) = victim();

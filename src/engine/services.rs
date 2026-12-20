@@ -7,7 +7,7 @@ use std::{
     ptr::null,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_ACCESS_DENIED, GetLastError},
+    Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_SERVICE_CONTROL, ERROR_SERVICE_CANNOT_ACCEPT_CTRL, GetLastError},
     System::Services::*,
 };
 
@@ -72,6 +72,12 @@ pub fn stop(name: &str) -> Result<(), String> {
             t("Hace falta abrir RAM Saver como administrador.", "RAM Saver must be opened as administrator.")
                 .to_string()
         }
+        // Está arrancando, parándose o no admite que lo detengan.
+        ERROR_INVALID_SERVICE_CONTROL | ERROR_SERVICE_CANNOT_ACCEPT_CTRL => t(
+            "Este servicio no se puede detener ahora mismo. Prueba de nuevo en un momento.",
+            "This service can't be stopped right now. Try again in a moment.",
+        )
+        .to_string(),
         code => tr!("Windows rechazó la operación (código {code})." => "Windows rejected the operation (code {code})."),
     };
     unsafe {
@@ -109,5 +115,54 @@ pub fn stop(name: &str) -> Result<(), String> {
             "The service is taking a while to stop; check again in a moment.",
         )
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn state(name: &str) -> String {
+        let out = Command::new("sc").args(["query", name]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// Solo como administrador: `cargo test -- --ignored admin`.
+    /// Usa un servicio manual (Informe de errores) y lo deja parado.
+    #[test]
+    #[ignore]
+    fn admin_stops_a_service() {
+        assert!(super::super::win::is_elevated(), "hay que ejecutarla como administrador");
+        let name = "WerSvc";
+        // Si estaba parado lo arrancamos nosotros; así no se toca nada que el usuario tuviera en marcha.
+        if state(name).contains("STOPPED") {
+            assert!(Command::new("sc").args(["start", name]).status().unwrap().success());
+        }
+        // Recién arrancado aún no acepta órdenes: la app debe explicarlo, no dar un código.
+        if state(name).contains("START_PENDING") {
+            let e = stop(name).unwrap_err();
+            assert!(e.contains("ahora mismo") || e.contains("right now"), "{e}");
+        }
+        for _ in 0..80 {
+            if state(name).contains("RUNNING") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        assert!(running().iter().any(|s| s.name.eq_ignore_ascii_case(name)), "no arrancó");
+        stop(name).unwrap();
+        assert!(state(name).contains("STOPPED"));
+        assert!(!running().iter().any(|s| s.name.eq_ignore_ascii_case(name)));
+    }
+
+    /// Sin administrador debe explicar qué falta, no fallar en silencio.
+    #[test]
+    fn stopping_without_admin_says_why() {
+        if super::super::win::is_elevated() {
+            return;
+        }
+        let e = stop("Spooler").unwrap_err();
+        assert!(e.contains("administrador") || e.contains("administrator"), "{e}");
     }
 }

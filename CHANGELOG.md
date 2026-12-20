@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.15.1] - 2026-12-20
+
+### Corregido
+- Al detener un servicio que aún está arrancando, la app explica que hay que esperar un momento en vez de mostrar un código de error de Windows.
+
+### Añadido
+- Licencia MIT.
+- Pruebas de las funciones de administrador (niveles Profunda y Completa, detener servicios), que se ejecutan aparte con `cargo test -- --ignored admin` desde una consola de administrador.
+
 ## [0.15.0] - 2026-12-20
 
 ### Añadido

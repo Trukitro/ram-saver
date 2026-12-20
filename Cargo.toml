@@ -1,6 +1,6 @@
 [package]
 name = "ram-saver"
-version = "0.15.0"
+version = "0.15.1"
 edition = "2024"
 description = "Analizador y optimizador de RAM para Windows, ligero y seguro"
 license = "MIT"
